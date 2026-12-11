@@ -2,28 +2,23 @@
 //!
 //! Her turda:
 //! 1. config.toml değiştiyse yeniden okunur (servisi yeniden başlatmak gerekmez).
-//! 2. Kayıt izleyen kurallar (yeni kayıtlar geldikçe tek liste maili)
-//!    için koşulu sağlayan kayıtlar okunur.
-//!    - Kural ilk kez çalışıyorsa (veya kaynak/anahtar/koşul değiştiyse) o an
-//!      koşulu sağlayan kayıtlar ATLANDI olur; mail gitmez.
-//!    - Yeni kayıt, `bekleme_sn` boyunca değişmeden koşulu sağlarsa kuyruğa alınır.
-//!    Rapor kurallarında zamanı gelen rapor kuyruğa alınır (veritabanı okunmaz).
-//! 3. Kuyruk kural kural gönderilir; en fazla `tur_basina_azami_mail` mail.
-//!    Göndermeden hemen önce kayıtlar yeniden okunur; artık koşulu
-//!    sağlamayanlar IPTAL olur.
-//!
-//! Bir kayıt bir kural için en fazla bir kez mail alır: koşuldan çıkıp
-//! yeniden girse de tekrar gönderilmez. Hiç gönderilmeden iptal olan kayıt
-//! (gönderim anında koşuldan çıkmıştı) koşula yeniden uyarsa tekrar listelenir.
+//! 2. Her aktif mail için:
+//!    - Tanımı (veri kaynağı, koşullar, gönderim zamanı, alıcılar) değiştiyse
+//!      veya mail yeni aktif edildiyse hemen bir gönderim kuyruğa alınır.
+//!    - Seçilen gün ve saat geldiyse zamanlanmış gönderim kuyruğa alınır.
+//!    - Koşula şu an uyan kayıt sayısı okunur (izleme ve log için).
+//! 3. Kuyruk gönderilir. Her mail, gönderim anında koşula uyan kayıtların
+//!    tamamını içerir; daha önce gönderilmiş olsalar da. Kayıt yoksa mail
+//!    yalnızca "Koşula uyan kayıt yoksa da gönder" açıksa gider.
 //!
 //! Log dosyası servisin ne yaptığının tam kaydıdır: ayar değişiklikleri (hangi
-//! mailde ne değişti), kural başlatma, koşula uyan kayıt sayısındaki değişim,
-//! kuyruğa alınan kayıtlar, gönderilen mailler (alıcı, kayıt sayısı, ekler),
-//! hatalar ve her mail için düzenli "izleniyor" satırı. Şifre, kayıt değerleri
-//! ve mail içeriği loglanmaz.
+//! mailde ne değişti, hemen gönderilip gönderilmeyeceği), koşula uyan kayıt
+//! sayısındaki değişim, kuyruğa alınan gönderimler, gönderilen mailler (alıcı,
+//! kayıt sayısı, ekler), hatalar ve her mail için düzenli "izleniyor" satırı.
+//! Şifre, kayıt değerleri ve mail metni loglanmaz.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -33,19 +28,17 @@ use tokio_postgres::Client;
 
 use crate::{
     ek,
-    kayit::{Baslangic, Bekleyen, Kayit},
+    kayit::{Bekleyen, Kayit},
     mail::{self, GonderimHatasi, Gonderici},
     sablon,
     vt,
-    yapilandirma::{self, GonderimTuru, Kural, Yapilandirma, adresleri_bol, saat_coz},
+    yapilandirma::{self, IMZA_ONEKI, Kural, Yapilandirma, adresleri_bol, saat_coz},
 };
 
 const TUR_ZAMAN_ASIMI: Duration = Duration::from_secs(600);
 const YENIDEN_BAGLANMA: Duration = Duration::from_secs(30);
 const SATIR_ZAMAN_ASIMI: Duration = Duration::from_secs(90);
-/// Tek liste mailinde en fazla bu kadar kayıt (koşulun üst sınırıyla aynı): kayıtlar bölünmez.
-const LISTE_AZAMI: u32 = vt::AZAMI_SATIR as u32;
-/// Bu süreden daha eski rapor zamanı gönderilmez (servis o saatte kapalıydı).
+/// Bu süreden daha eski gönderim zamanı gönderilmez (servis o saatte kapalıydı).
 const RAPOR_GECIKME_SINIRI: i64 = 12 * 3600;
 /// SMTP sunucusu düzeyinde hata sonrası bekleme: 1 dk'dan başlar, 15 dk'ya kadar katlanır.
 const SMTP_BEKLEME_ILK: Duration = Duration::from_secs(60);
@@ -53,8 +46,6 @@ const SMTP_BEKLEME_AZAMI: Duration = Duration::from_secs(900);
 
 /// Her mail için logdaki "izleniyor" satırı bu aralıkla yazılır.
 const NABIZ_ARALIGI: Duration = Duration::from_secs(600);
-/// Logda listelenen kayıt anahtarı sayısı (fazlası "… ve N kayıt daha").
-const LOG_ANAHTAR_AZAMI: usize = 20;
 
 /// Geçici hata sonrası bekleme: 60 sn, 120, 240 ... en fazla 1 saat.
 fn tekrar_bekleme(deneme: u32) -> i64 {
@@ -71,8 +62,6 @@ struct Durum {
     gonderici: Option<Gonderici>,
     istemci: Option<Client>,
     kayit: Kayit,
-    /// (kural, anahtar) -> (parmak izi, ilk görülme)
-    izlenen: HashMap<(String, String), (String, Instant)>,
     /// SMTP sunucusu hata verdiyse: bu zamana kadar gönderim denenmez; sonraki bekleme.
     smtp_bekle: Option<Instant>,
     smtp_adim: Duration,
@@ -80,40 +69,20 @@ struct Durum {
     kural_hatalari: HashMap<String, String>,
     /// Kural -> son loglanan "koşula uyan kayıt" sayısı (değişince loglanır).
     eslesen_sayilari: HashMap<String, usize>,
-    /// Kural -> (son "izleniyor" satırı, o zamandan beri kontrol sayısı, kuyruğa alınan).
-    nabiz: HashMap<String, (Instant, usize, usize)>,
-}
-
-/// Anahtar listesini loga sığacak kadar yazar.
-fn anahtar_listesi(v: &[String]) -> String {
-    let mut m = v.iter().take(LOG_ANAHTAR_AZAMI).cloned().collect::<Vec<_>>().join(", ");
-    if v.len() > LOG_ANAHTAR_AZAMI {
-        m.push_str(&format!(" … ve {} kayıt daha", v.len() - LOG_ANAHTAR_AZAMI));
-    }
-    m
-}
-
-fn tur_adi(k: &Kural) -> &'static str {
-    match k.gonderim {
-        GonderimTuru::Rapor => "zamanlanmış rapor",
-        _ => "yeni kayıtlar geldikçe",
-    }
+    /// Kural -> (son "izleniyor" satırı, o zamandan beri kontrol sayısı).
+    nabiz: HashMap<String, (Instant, usize)>,
 }
 
 /// Mail tanımının loga yazılan özeti (şifre veya kayıt değeri içermez).
 fn kural_ozeti(k: &Kural) -> String {
-    let mut m = format!("{}; tür: {}", k.secim_ozeti().trim_end_matches('.'), tur_adi(k));
-    match k.gonderim {
-        GonderimTuru::Rapor => m.push_str(&format!(" (günler {:?}, saat {})", k.rapor_gunleri, k.rapor_saati.trim())),
-        _ => {
-            m.push_str(&format!("; anahtar kolon: {}", k.anahtar_kolon));
-            m.push_str(if k.mevcutlara_gonder { "; mevcut kayıtlara da gönder: açık" } else { "; mevcut kayıtlara da gönder: kapalı" });
-        }
-    }
     let kime = adresleri_bol(&k.sabit_alicilar).len();
     let cc = adresleri_bol(&k.bilgi_alicilar).len();
-    m.push_str(&format!("; alıcı: {kime} Kime, {cc} CC"));
-    m
+    format!(
+        "{}; zamanlama: {}; kayıt yoksa: {}; alıcı: {kime} Kime, {cc} CC",
+        k.secim_ozeti().trim_end_matches('.'),
+        k.zamanlama_ozeti(),
+        if k.bos_rapor_gonder { "yine de gönderilir" } else { "gönderilmez" }
+    )
 }
 
 /// Ayar dosyası yeniden okununca neyin değiştiğini anlatan log satırları.
@@ -160,14 +129,8 @@ fn degisiklikler(eski: &Yapilandirma, yeni: &Yapilandirma) -> Vec<String> {
         if e.kosullar != y.kosullar {
             alanlar.push(format!("koşullar (önceki: {})", e.secim_ozeti().trim_end_matches('.')));
         }
-        if e.gonderim != y.gonderim || e.rapor_gunleri != y.rapor_gunleri || e.rapor_saati != y.rapor_saati || e.bos_rapor_gonder != y.bos_rapor_gonder {
-            alanlar.push("gönderim türü veya rapor zamanı".into());
-        }
-        if e.anahtar_kolon != y.anahtar_kolon || e.bekleme_sn != y.bekleme_sn {
-            alanlar.push("anahtar kolon veya bekleme süresi".into());
-        }
-        if e.mevcutlara_gonder != y.mevcutlara_gonder {
-            alanlar.push(format!("mevcut kayıtlara da gönder ({})", if y.mevcutlara_gonder { "açıldı" } else { "kapatıldı" }));
+        if e.rapor_gunleri != y.rapor_gunleri || e.rapor_saati != y.rapor_saati || e.bos_rapor_gonder != y.bos_rapor_gonder {
+            alanlar.push("gönderim zamanı".into());
         }
         if e.sabit_alicilar != y.sabit_alicilar || e.bilgi_alicilar != y.bilgi_alicilar {
             alanlar.push("alıcılar".into());
@@ -181,16 +144,12 @@ fn degisiklikler(eski: &Yapilandirma, yeni: &Yapilandirma) -> Vec<String> {
         if alanlar.is_empty() {
             alanlar.push("diğer ayarlar".into());
         }
-        let yeniden = if e.secim_imzasi() != y.secim_imzasi() && y.aktif {
-            if y.gonderim == GonderimTuru::Rapor {
-                " Seçim değiştiği için mail yeniden başlatılacak; ilk rapor bir sonraki rapor saatinde."
-            } else if y.mevcutlara_gonder {
-                " Seçim değiştiği için mail yeniden başlatılacak; koşula şu an uyan ve daha önce gönderilmemiş kayıtlar gönderilecek."
-            } else {
-                " Seçim değiştiği için mail yeniden başlatılacak; koşula şu an uyan kayıtlar atlanacak, yalnızca bundan sonra koşula girenler gönderilecek."
-            }
-        } else {
+        let yeniden = if !y.aktif {
             ""
+        } else if !e.aktif || e.tanim_imzasi() != y.tanim_imzasi() {
+            " Mail hemen gönderilecek (koşula şu an uyan tüm kayıtlar)."
+        } else {
+            " Hemen gönderim yapılmaz (yalnızca veri kaynağı, koşul, gönderim zamanı veya alıcı değişince yapılır); değişiklik sonraki mailde kullanılır."
         };
         v.push(format!("Mail '{}' değişti: {}.{yeniden} Güncel tanım: {}", y.ad, alanlar.join(", "), kural_ozeti(y)));
     }
@@ -206,7 +165,7 @@ pub async fn calistir(mut dur: watch::Receiver<bool>) -> Result<()> {
     let kayit = Kayit::ac()?;
     let n = kayit.takilanlari_kapat()?;
     if n > 0 {
-        tracing::warn!("{n} kayıt gönderim sırasında kalmıştı; HATA yapıldı (sonuç bilinmiyor)");
+        tracing::warn!("{n} gönderim sırasında servis durmuştu; HATA yapıldı (sonuç bilinmiyor, Loglar sayfasından tekrar gönderilebilir)");
     }
     let mut d = Durum {
         yap: Yapilandirma::default(),
@@ -216,7 +175,6 @@ pub async fn calistir(mut dur: watch::Receiver<bool>) -> Result<()> {
         gonderici: None,
         istemci: None,
         kayit,
-        izlenen: HashMap::new(),
         smtp_bekle: None,
         smtp_adim: SMTP_BEKLEME_ILK,
         kural_hatalari: HashMap::new(),
@@ -295,7 +253,7 @@ async fn tara(d: &mut Durum) -> Result<()> {
                     d.smtp_adim = SMTP_BEKLEME_ILK;
                     let n = d.kayit.bekleyenleri_one_al()?;
                     if n > 0 {
-                        tracing::info!("SMTP ayarı değişti; bekleyen {n} kayıt hemen denenecek");
+                        tracing::info!("SMTP ayarı değişti; bekleyen {n} gönderim hemen denenecek");
                     }
                 }
                 let aktif = y.kurallar.iter().filter(|k| k.aktif).count();
@@ -326,6 +284,10 @@ async fn tara(d: &mut Durum) -> Result<()> {
             }
         }
     }
+    // Pasif maillerin imzası silinir: yeniden aktif edilince hemen gönderilir.
+    for k in d.yap.kurallar.iter().filter(|k| !k.aktif) {
+        d.kayit.imza_sil(&k.id)?;
+    }
     if !d.yap.kurallar.iter().any(|k| k.aktif) {
         return Ok(());
     }
@@ -337,42 +299,37 @@ async fn tara(d: &mut Durum) -> Result<()> {
     }
     let c = d.istemci.as_ref().expect("bağlı");
 
-    // 3) Kurallar
-    let mut gorulen = HashSet::new();
+    // 3) Mailler
+    let simdi = yerel_simdi();
     let kurallar: Vec<Kural> = d.yap.kurallar.iter().filter(|k| k.aktif).cloned().collect();
     for k in &kurallar {
-        let sonuc = if k.gonderim == GonderimTuru::Rapor {
-            rapor_zamani(&mut d.kayit, k)
-        } else {
-            match kurali_isle(c, &mut d.kayit, &mut d.izlenen, &mut gorulen, k).await {
-                Ok((n, alinan)) => {
-                    d.kayit.kural_izleme_yaz(&k.id, n)?;
-                    let onceki = d.eslesen_sayilari.insert(k.id.clone(), n);
-                    if onceki != Some(n) {
-                        let degisim = onceki.map(|o| format!(" (önceki: {o})")).unwrap_or_default();
-                        if n == 0 {
-                            tracing::info!("Mail '{}': koşula uyan kayıt yok{degisim}. {}", k.ad, k.secim_ozeti());
-                        } else {
-                            tracing::info!("Mail '{}': koşula uyan kayıt sayısı {n}{degisim}", k.ad);
-                        }
+        let sonuc = match kontrol_et(c, &d.kayit, k, simdi).await {
+            Ok(n) => {
+                d.kayit.kural_izleme_yaz(&k.id, n)?;
+                let onceki = d.eslesen_sayilari.insert(k.id.clone(), n);
+                if onceki != Some(n) {
+                    let degisim = onceki.map(|o| format!(" (önceki: {o})")).unwrap_or_default();
+                    if n == 0 {
+                        tracing::info!("Mail '{}': koşula uyan kayıt yok{degisim}. {}", k.ad, k.secim_ozeti());
+                    } else {
+                        tracing::info!("Mail '{}': koşula uyan kayıt sayısı {n}{degisim}", k.ad);
                     }
-                    let nb = d.nabiz.entry(k.id.clone()).or_insert((Instant::now(), 0, 0));
-                    nb.1 += 1;
-                    nb.2 += alinan;
-                    if nb.0.elapsed() >= NABIZ_ARALIGI {
-                        let dk = nb.0.elapsed().as_secs() / 60;
-                        let ne = if nb.2 == 0 {
-                            "yeni kayıt yok; koşula uyan kayıtların hepsi daha önce listelendi veya atlandı".to_string()
-                        } else {
-                            format!("{} kayıt kuyruğa alındı", nb.2)
-                        };
-                        tracing::info!("Mail '{}' izleniyor: son {dk} dk'da {} kontrol, koşula uyan {n} kayıt, {ne}.", k.ad, nb.1);
-                        *nb = (Instant::now(), 0, 0);
-                    }
-                    Ok(())
                 }
-                Err(e) => Err(e),
+                let nb = d.nabiz.entry(k.id.clone()).or_insert((Instant::now(), 0));
+                nb.1 += 1;
+                if nb.0.elapsed() >= NABIZ_ARALIGI {
+                    let dk = nb.0.elapsed().as_secs() / 60;
+                    tracing::info!(
+                        "Mail '{}' izleniyor: son {dk} dk'da {} kontrol, koşula şu an uyan {n} kayıt; sonraki zamanlanmış gönderim: {}.",
+                        k.ad,
+                        nb.1,
+                        sonraki_metni(k, simdi)
+                    );
+                    *nb = (Instant::now(), 0);
+                }
+                Ok(())
             }
+            Err(e) => Err(e),
         };
         let hata = match &sonuc {
             Ok(()) => String::new(),
@@ -395,15 +352,24 @@ async fn tara(d: &mut Durum) -> Result<()> {
             return Err(e);
         }
     }
-    d.izlenen.retain(|anahtar, _| gorulen.contains(anahtar));
     Ok(())
+}
+
+/// Mailin zamanlamasını ve tanım değişikliğini işler, koşula uyan kayıt sayısını döner.
+async fn kontrol_et(c: &Client, kayit: &Kayit, k: &Kural, simdi: time::OffsetDateTime) -> Result<usize> {
+    if !k.rapor_gunleri.is_empty() && saat_coz(&k.rapor_saati).is_none() {
+        anyhow::bail!("Gönderim saati geçersiz: '{}' (SS:DD olmalı, ör. 08:30)", k.rapor_saati);
+    }
+    zamanla(kayit, k, simdi)?;
+    let plan = vt::planla(c, k).await?;
+    Ok(usize::try_from(vt::sayi(c, &plan).await?).unwrap_or(0))
 }
 
 fn yerel_simdi() -> time::OffsetDateTime {
     time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc())
 }
 
-/// Şu andan önceki (veya şu anki) en son rapor zamanı. Gün listesi boşsa None.
+/// Şu andan önceki (veya şu anki) en son gönderim zamanı. Gün listesi boşsa None.
 fn son_rapor_zamani(k: &Kural, simdi: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
     let (sa, dk) = saat_coz(&k.rapor_saati)?;
     let saat = time::Time::from_hms(sa, dk, 0).ok()?;
@@ -414,117 +380,81 @@ fn son_rapor_zamani(k: &Kural, simdi: time::OffsetDateTime) -> Option<time::Offs
     })
 }
 
+/// Şu andan sonraki ilk gönderim zamanı. Gün listesi boşsa None.
+fn sonraki_rapor_zamani(k: &Kural, simdi: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
+    let (sa, dk) = saat_coz(&k.rapor_saati)?;
+    let saat = time::Time::from_hms(sa, dk, 0).ok()?;
+    (0..8).find_map(|ileri| {
+        let gun = simdi.date().checked_add(time::Duration::days(ileri))?;
+        let an = gun.with_time(saat).assume_offset(simdi.offset());
+        (k.rapor_gunleri.contains(&gun.weekday().number_from_monday()) && an > simdi).then_some(an)
+    })
+}
+
+fn sonraki_metni(k: &Kural, simdi: time::OffsetDateTime) -> String {
+    let f = time::macros::format_description!("[day].[month].[year] [hour]:[minute]");
+    match sonraki_rapor_zamani(k, simdi) {
+        Some(an) => an.format(&f).unwrap_or_default(),
+        None => "yok (gün seçilmemiş)".into(),
+    }
+}
+
 fn rapor_anahtari(an: time::OffsetDateTime) -> String {
     let f = time::macros::format_description!("rapor:[year]-[month]-[day] [hour]:[minute]");
     an.format(&f).unwrap_or_default()
 }
 
-/// Rapor kuralı: zamanı gelmiş raporu kuyruğa alır.
-fn rapor_zamani(kayit: &mut Kayit, k: &Kural) -> Result<()> {
-    if saat_coz(&k.rapor_saati).is_none() {
-        anyhow::bail!("Rapor saati geçersiz: '{}' (SS:DD olmalı, ör. 08:30)", k.rapor_saati);
-    }
-    let simdi = yerel_simdi();
-    let son = son_rapor_zamani(k, simdi).filter(|an| (simdi - *an).whole_seconds() <= RAPOR_GECIKME_SINIRI);
-    let imza = k.secim_imzasi();
-    if kayit.baslangic_imzasi(&k.id)?.as_deref() != Some(imza.as_str()) {
-        // Kural yeni açıldı veya değişti: zamanı geçmiş rapor hemen gönderilmez.
-        let anahtarlar: Vec<String> = son.map(rapor_anahtari).into_iter().collect();
-        kayit.baslat(&k.id, &k.ad, &imza, &anahtarlar, false, "Mail bu rapor saatinden sonra açıldı veya değişti; rapor bir sonraki saatte gönderilir.")?;
-        tracing::info!("Rapor '{}' başlatıldı; ilk rapor bir sonraki rapor saatinde. {}", k.ad, kural_ozeti(k));
-        return Ok(());
-    }
-    if let Some(an) = son {
-        let anahtar = rapor_anahtari(an);
-        if kayit.kuyruga_al(&k.id, &k.ad, &anahtar)? {
-            tracing::info!("Rapor '{}': {} raporu kuyruğa alındı", k.ad, &anahtar[6..]);
+fn degisiklik_anahtari(an: time::OffsetDateTime) -> String {
+    let f = time::macros::format_description!("degisiklik:[year]-[month]-[day] [hour]:[minute]:[second]");
+    an.format(&f).unwrap_or_default()
+}
+
+/// Tanım değiştiyse (veya mail yeni aktif edildiyse) hemen gönderimi, zamanı
+/// geldiyse zamanlanmış gönderimi kuyruğa alır.
+fn zamanla(kayit: &Kayit, k: &Kural, simdi: time::OffsetDateTime) -> Result<()> {
+    let imza = k.tanim_imzasi();
+    let son = son_rapor_zamani(k, simdi).filter(|an| (simdi - *an).whole_seconds() <= RAPOR_GECIKME_SINIRI).map(rapor_anahtari);
+    match kayit.baslangic_imzasi(&k.id)? {
+        Some(s) if s == imza => {
+            if let Some(a) = son
+                && kayit.kuyruga_al(&k.id, &k.ad, &a)?
+            {
+                tracing::info!("Mail '{}': {} zamanlanmış gönderimi kuyruğa alındı; koşula şu an uyan tüm kayıtlar gönderilecek.", k.ad, &a[6..]);
+            }
+        }
+        Some(s) if !s.starts_with(IMZA_ONEKI) => {
+            // Önceki sürümden güncelleme: mail gönderilmez; geçmiş zaman ve eski
+            // sürümden sırada kalan kayıtlar da gönderilmez.
+            let iptal = kayit.bekleyenleri_iptal(&k.id, "Yeni gönderim yapısına geçiş; eski sürümden sırada kalmıştı, gönderilmedi.")?;
+            if let Some(a) = &son {
+                kayit.atlandi(&k.id, &k.ad, a, "Yeni gönderim yapısına geçiş; bu zaman için gönderilmedi.")?;
+            }
+            kayit.imza_yaz(&k.id, &imza)?;
+            let iptal = if iptal > 0 { format!(" Eski sürümden sırada kalan {iptal} kayıt iptal edildi.") } else { String::new() };
+            tracing::info!(
+                "Mail '{}' yeni gönderim yapısına geçirildi; geçişte mail gönderilmedi.{iptal} Bundan sonra her gönderimde koşula o an uyan tüm kayıtlar gider. Zamanlama: {}; sonraki gönderim: {}.",
+                k.ad,
+                k.zamanlama_ozeti(),
+                sonraki_metni(k, simdi)
+            );
+        }
+        onceki => {
+            // Az önce geçmiş zamanlanmış gönderim ayrıca yapılmaz: değişiklik maili zaten gidiyor.
+            if let Some(a) = &son {
+                kayit.atlandi(&k.id, &k.ad, a, "Bu zamandan sonra mail tanımı değişti ve hemen gönderildi.")?;
+            }
+            kayit.kuyruga_al(&k.id, &k.ad, &degisiklik_anahtari(simdi))?;
+            kayit.imza_yaz(&k.id, &imza)?;
+            tracing::info!(
+                "Mail '{}' {}; koşula şu an uyan tüm kayıtlar hemen gönderilecek. Zamanlama: {}; sonraki gönderim: {}.",
+                k.ad,
+                if onceki.is_none() { "aktif edildi" } else { "tanımı değişti" },
+                k.zamanlama_ozeti(),
+                sonraki_metni(k, simdi)
+            );
         }
     }
     Ok(())
-}
-
-async fn kurali_isle(
-    c: &Client,
-    kayit: &mut Kayit,
-    izlenen: &mut HashMap<(String, String), (String, Instant)>,
-    gorulen: &mut HashSet<(String, String)>,
-    k: &Kural,
-) -> Result<(usize, usize)> {
-    let plan = vt::planla(c, k).await?;
-    let imza = k.secim_imzasi();
-
-    if kayit.baslangic_imzasi(&k.id)?.as_deref() != Some(imza.as_str()) {
-        let anahtarlar = vt::eslesen_anahtarlar(c, &plan, &k.anahtar_kolon).await?;
-        let gonder = k.mevcutlara_gonder;
-        let b = kayit.baslat(&k.id, &k.ad, &imza, &anahtarlar, gonder, "Mail açıldığında veya koşulu değiştiğinde kayıt zaten koşulu sağlıyordu; gönderilmedi.")?;
-        tracing::info!("Mail '{}' başlatıldı: {}", k.ad, baslangic_metni(anahtarlar.len(), &b));
-        return Ok((anahtarlar.len(), b.kuyruga));
-    }
-
-    let bilinen = kayit.bilinen_anahtarlar(&k.id)?;
-    let mut alinan: Vec<String> = Vec::new();
-    if k.bekleme_sn == 0 {
-        let anahtarlar = vt::eslesen_anahtarlar(c, &plan, &k.anahtar_kolon).await?;
-        for a in anahtarlar.iter().filter(|a| !bilinen.contains(*a)) {
-            if kayit.kayit_kuyruga_al(&k.id, &k.ad, a)? {
-                alinan.push(a.clone());
-            }
-        }
-        kuyruk_logu(k, &alinan);
-        return Ok((anahtarlar.len(), alinan.len()));
-    }
-
-    // Bekleme süresi: kayıt bu süre boyunca değişmeden koşulu sağlamalı.
-    let bekleme = Duration::from_secs(k.bekleme_sn);
-    let satirlar = vt::eslesenler(c, &plan).await?;
-    let eslesen: HashSet<&str> = satirlar.iter().map(|s| s.anahtar.as_str()).collect();
-    let eslesen = eslesen.len();
-    let mut izler: HashMap<&str, Vec<String>> = HashMap::new();
-    for s in satirlar.iter().filter(|s| !bilinen.contains(&s.anahtar)) {
-        izler.entry(&s.anahtar).or_default().push(s.parmak_izi(&plan.kolonlar));
-    }
-    for (a, mut parcalar) in izler {
-        // Aynı anahtarlı birden çok satır (join) varsa izler sıralanıp birleştirilir:
-        // sorgu sırası her seferinde aynı olmayabilir.
-        parcalar.sort();
-        let iz = parcalar.join("\u{1e}");
-        let anahtar = (k.id.clone(), a.to_string());
-        gorulen.insert(anahtar.clone());
-        let giris = izlenen.entry(anahtar).or_insert_with(|| (iz.clone(), Instant::now()));
-        if giris.0 != iz {
-            *giris = (iz, Instant::now());
-        }
-        if giris.1.elapsed() >= bekleme && kayit.kayit_kuyruga_al(&k.id, &k.ad, a)? {
-            alinan.push(a.to_string());
-        }
-    }
-    kuyruk_logu(k, &alinan);
-    Ok((eslesen, alinan.len()))
-}
-
-fn kuyruk_logu(k: &Kural, alinan: &[String]) {
-    if !alinan.is_empty() {
-        tracing::info!("Mail '{}': koşula yeni uyan {} kayıt kuyruğa alındı: {}", k.ad, alinan.len(), anahtar_listesi(alinan));
-    }
-}
-
-/// Kural başlatılınca loga yazılan açıklama.
-fn baslangic_metni(eslesen: usize, b: &Baslangic) -> String {
-    let mut m = format!("koşulu şu an sağlayan {eslesen} kayıt var");
-    if b.kuyruga > 0 {
-        m.push_str(&format!("; {} tanesi kuyruğa alındı, ilk kontrolde tek mailde gönderilecek", b.kuyruga));
-    }
-    if b.atlanan > 0 {
-        m.push_str(&format!(
-            "; {} tanesi ATLANDI (\"Koşula şu an uyan kayıtlara da gönder\" kapalı; bunlara mail gitmez, yalnızca bundan sonra koşula girenler gönderilir)",
-            b.atlanan
-        ));
-    }
-    if b.onceden > 0 {
-        m.push_str(&format!("; {} tanesi bu mailde daha önce listelendiği için tekrar gönderilmeyecek", b.onceden));
-    }
-    m.push('.');
-    m
 }
 
 /// Alıcı listesi: geçerli adresler (Kime, CC) ve kayıt için özet.
@@ -600,14 +530,7 @@ async fn gonder_ve_yaz(
             } else {
                 icerik.ekler.iter().map(|e| format!("{} ({} KB)", e.ad, e.veri.len().div_ceil(1024))).collect::<Vec<_>>().join(", ")
             };
-            let anahtarlar: Vec<String> = bekleyenler.iter().map(|b| b.satir_anahtari.clone()).collect();
-            tracing::info!(
-                "Mail '{}': {ne} gönderildi. Alıcılar: {}. Konu: {}. Ekler: {ekler}. Kayıtlar: {}",
-                k.ad,
-                a.ozet,
-                icerik.konu,
-                anahtar_listesi(&anahtarlar)
-            );
+            tracing::info!("Mail '{}': {ne} gönderildi. Alıcılar: {}. Konu: {}. Ekler: {ekler}.", k.ad, a.ozet, icerik.konu);
             Ok(Sonuc::Devam)
         }
         Err(GonderimHatasi::Sunucu(m)) => {
@@ -694,11 +617,7 @@ async fn kuyrugu_gonder(d: &mut Durum, dur: &watch::Receiver<bool>) -> Result<()
             d.kayit.toplu(|t| b.iter().try_for_each(|x| t.iptal(x.id, "Mail tanımı silinmiş")))?;
             continue;
         };
-        let limit = match k.gonderim {
-            GonderimTuru::YeniKayitlar => LISTE_AZAMI,
-            GonderimTuru::Rapor => 100,
-        };
-        let bekleyenler = d.kayit.siradakiler(&k.id, limit)?;
+        let mut bekleyenler = d.kayit.siradakiler(&k.id, 100)?;
         if bekleyenler.is_empty() {
             continue;
         }
@@ -716,85 +635,42 @@ async fn kuyrugu_gonder(d: &mut Durum, dur: &watch::Receiver<bool>) -> Result<()
                 continue;
             }
         };
-
-        match k.gonderim {
-            GonderimTuru::YeniKayitlar => {
-                let anahtarlar: Vec<String> = bekleyenler.iter().map(|b| b.satir_anahtari.clone()).collect();
-                let c = d.istemci.as_ref().expect("bağlı");
-                let satirlar = match sinirli(vt::anahtarlarla(c, &plan, &k.anahtar_kolon, &anahtarlar)).await? {
-                    Ok(s) => s,
-                    Err(e) => {
-                        tracing::error!("Mail '{}': kayıtlar okunamadı, erteleniyor: {e}", k.ad);
-                        hepsini_ertele(d, &bekleyenler, &format!("Kayıtlar okunamadı: {e}"), 300)?;
-                        continue;
-                    }
-                };
-                let bulunan: HashSet<&str> = satirlar.iter().map(|s| s.anahtar.as_str()).collect();
-                let (kalan, dusen): (Vec<Bekleyen>, Vec<Bekleyen>) =
-                    bekleyenler.into_iter().partition(|b| bulunan.contains(b.satir_anahtari.as_str()));
-                if !dusen.is_empty() {
-                    d.kayit.toplu(|t| dusen.iter().try_for_each(|b| t.iptal(b.id, "Gönderim anında kayıt artık koşulu sağlamıyor")))?;
-                    tracing::info!("Mail '{}': {} kayıt artık koşulu sağlamıyor, IPTAL", k.ad, dusen.len());
-                }
-                if kalan.is_empty() {
-                    continue;
-                }
-                // Sorgunun kendi sırasıyla (ORDER BY varsa); aynı anahtarlı satırların hepsi listede.
-                let degerler: Vec<&sablon::Degerler> = satirlar.iter().map(|s| &s.degerler).collect();
-                let a = alicilari_coz(&k);
-                let icerik = sablon::olustur_liste(
-                    &d.yap.kurum,
-                    &k,
-                    &sutunlar(&k, &plan.bicimler, &plan.kolonlar),
-                    &degerler,
-                    logo.as_ref(),
-                    d.yap.smtp.azami_bayt(),
-                );
-                giden += 1;
-                let ne = format!("{} yeni kayıt listesi", kalan.len());
-                if let Sonuc::Dur = gonder_ve_yaz(d, &k, &kalan, &a, &icerik, logo.as_ref(), &ne).await? {
-                    return Ok(());
-                }
+        // Sırada birden çok gönderim varsa (ör. tanım değişikliği ve zamanlanmış) tek mail gider:
+        // içerik her durumda koşula şu an uyan kayıtların tamamıdır.
+        let son = bekleyenler.pop().expect("boş değil");
+        if !bekleyenler.is_empty() {
+            d.kayit.toplu(|t| bekleyenler.iter().try_for_each(|b| t.iptal(b.id, "Aynı anda başka bir gönderim yapıldı; tek mail gönderildi")))?;
+        }
+        let neden = if son.satir_anahtari.starts_with("degisiklik:") { "tanım değişikliği" } else { "zamanlanmış gönderim" };
+        let c = d.istemci.as_ref().expect("bağlı");
+        let satirlar = match sinirli(vt::eslesenler(c, &plan)).await? {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!("Mail '{}' hazırlanamadı, erteleniyor: {e}", k.ad);
+                d.kayit.ertele(son.id, &format!("Kayıtlar okunamadı: {e}"), 300)?;
+                continue;
             }
-            GonderimTuru::Rapor => {
-                // Birden çok rapor birikmişse sadece en yenisi gönderilir.
-                let mut bekleyenler = bekleyenler;
-                bekleyenler.sort_by(|x, y| x.satir_anahtari.cmp(&y.satir_anahtari));
-                let son = bekleyenler.pop().expect("boş değil");
-                if !bekleyenler.is_empty() {
-                    d.kayit.toplu(|t| bekleyenler.iter().try_for_each(|b| t.iptal(b.id, "Daha yeni bir rapor gönderildi")))?;
-                }
-                let c = d.istemci.as_ref().expect("bağlı");
-                let satirlar = match sinirli(vt::eslesenler(c, &plan)).await? {
-                    Ok(s) => s,
-                    Err(e) => {
-                        tracing::error!("Rapor '{}' hazırlanamadı, erteleniyor: {e}", k.ad);
-                        d.kayit.ertele(son.id, &format!("Rapor sorgusu çalışmadı: {e}"), 300)?;
-                        continue;
-                    }
-                };
-                d.kayit.kural_izleme_yaz(&k.id, satirlar.len())?;
-                if satirlar.is_empty() && !k.bos_rapor_gonder {
-                    d.kayit.iptal(son.id, &format!("Koşula uyan kayıt yok; rapor gönderilmedi. Rapor saatinde veritabanında bu koşula uyan 0 kayıt bulundu. {}", k.secim_ozeti()))?;
-                    tracing::info!("Rapor '{}': koşula uyan kayıt yok, gönderilmedi", k.ad);
-                    continue;
-                }
-                let degerler: Vec<&sablon::Degerler> = satirlar.iter().map(|s| &s.degerler).collect();
-                let a = alicilari_coz(&k);
-                let icerik = sablon::olustur_liste(
-                    &d.yap.kurum,
-                    &k,
-                    &sutunlar(&k, &plan.bicimler, &plan.kolonlar),
-                    &degerler,
-                    logo.as_ref(),
-                    d.yap.smtp.azami_bayt(),
-                );
-                giden += 1;
-                let ne = format!("rapor ({} kayıt)", satirlar.len());
-                if let Sonuc::Dur = gonder_ve_yaz(d, &k, std::slice::from_ref(&son), &a, &icerik, logo.as_ref(), &ne).await? {
-                    return Ok(());
-                }
-            }
+        };
+        d.kayit.kural_izleme_yaz(&k.id, satirlar.len())?;
+        if satirlar.is_empty() && !k.bos_rapor_gonder {
+            d.kayit.iptal(son.id, &format!("Koşula uyan kayıt yok; mail gönderilmedi ({neden}). {}", k.secim_ozeti()))?;
+            tracing::info!("Mail '{}' ({neden}): koşula uyan kayıt yok, mail gönderilmedi (\"Koşula uyan kayıt yoksa da gönder\" kapalı).", k.ad);
+            continue;
+        }
+        let degerler: Vec<&sablon::Degerler> = satirlar.iter().map(|s| &s.degerler).collect();
+        let a = alicilari_coz(&k);
+        let icerik = sablon::olustur_liste(
+            &d.yap.kurum,
+            &k,
+            &sutunlar(&k, &plan.bicimler, &plan.kolonlar),
+            &degerler,
+            logo.as_ref(),
+            d.yap.smtp.azami_bayt(),
+        );
+        giden += 1;
+        let ne = format!("{neden} maili ({} kayıt)", satirlar.len());
+        if let Sonuc::Dur = gonder_ve_yaz(d, &k, std::slice::from_ref(&son), &a, &icerik, logo.as_ref(), &ne).await? {
+            return Ok(());
         }
     }
     Ok(())
@@ -906,6 +782,56 @@ mod testler {
         let bos = Kural { rapor_gunleri: vec![], ..k.clone() };
         assert_eq!(son_rapor_zamani(&bos, an(datetime!(2026-12-10 09:00))), None);
         assert!(saat_coz("24:00").is_none() && saat_coz("8:05") == Some((8, 5)));
+    }
+
+    #[test]
+    fn sonraki_zaman() {
+        use time::macros::datetime;
+        let an = |t: time::PrimitiveDateTime| t.assume_offset(time::macros::offset!(+3));
+        let k = Kural { rapor_gunleri: vec![1, 2, 3, 4, 5], rapor_saati: "08:30".into(), ..Kural::default() };
+        // Cuma 09:00 -> Pazartesi 08:30
+        assert_eq!(sonraki_rapor_zamani(&k, an(datetime!(2026-12-11 09:00))), Some(an(datetime!(2026-12-14 08:30))));
+        assert_eq!(sonraki_rapor_zamani(&k, an(datetime!(2026-12-11 08:29))), Some(an(datetime!(2026-12-11 08:30))));
+        assert_eq!(sonraki_metni(&Kural { rapor_gunleri: vec![], ..k }, an(datetime!(2026-12-11 08:29))), "yok (gün seçilmemiş)");
+    }
+
+    /// Aktif etme ve tanım değişikliği hemen gönderir; değişmeyen tanım,
+    /// konu değişikliği ve servis yeniden başlatma göndermez; zamanı gelen
+    /// gönderim bir kez alınır; eski sürümün imzası sessizce yenilenir.
+    #[test]
+    fn zamanlama_ve_degisiklik() {
+        use time::macros::datetime;
+        let an = |t: time::PrimitiveDateTime| t.assume_offset(time::macros::offset!(+3));
+        let kayit = Kayit::bellekte();
+        let mut k = Kural { id: "r".into(), ad: "R".into(), aktif: true, tablo: "t".into(), sabit_alicilar: "a@b.c".into(), rapor_gunleri: vec![1, 2, 3, 4, 5, 6, 7], rapor_saati: "08:00".into(), ..Kural::default() };
+        let durum = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+
+        // İlk aktif etme (10:00): hemen gönderim; sabahki 08:00 ayrıca gönderilmez.
+        zamanla(&kayit, &k, an(datetime!(2026-12-11 10:00))).unwrap();
+        assert_eq!(kayit.durumlar(), durum(&[("degisiklik:2026-12-11 10:00:00", "GONDERILECEK"), ("rapor:2026-12-11 08:00", "ATLANDI")]));
+        // Değişiklik yok, konu değişti: yeni gönderim yok.
+        k.konu = "yeni konu".into();
+        zamanla(&kayit, &k, an(datetime!(2026-12-11 10:01))).unwrap();
+        assert_eq!(kayit.durumlar().len(), 2);
+        // Alıcı değişti: hemen gönderim.
+        k.sabit_alicilar = "a@b.c, d@e.f".into();
+        zamanla(&kayit, &k, an(datetime!(2026-12-11 10:02))).unwrap();
+        assert_eq!(kayit.durumlar().len(), 3);
+        // Ertesi gün 08:00: zamanlanmış gönderim bir kez.
+        zamanla(&kayit, &k, an(datetime!(2026-12-12 08:00))).unwrap();
+        zamanla(&kayit, &k, an(datetime!(2026-12-12 08:01))).unwrap();
+        assert_eq!(kayit.durumlar().iter().filter(|(a, _)| a == "rapor:2026-12-12 08:00").count(), 1);
+        assert_eq!(kayit.durumlar().len(), 4);
+
+        // Eski sürümden kalan imza: gönderim yok, geçmiş zaman atlanır.
+        let eski = Kayit::bellekte();
+        eski.imza_yaz("r", "tablo\u{1f}public\u{1f}t\u{1e}YeniKayitlar\u{1f}id\u{1e}").unwrap();
+        eski.kuyruga_al("r", "R", "4512").unwrap();
+        zamanla(&eski, &k, an(datetime!(2026-12-11 15:50))).unwrap();
+        assert_eq!(eski.durumlar(), durum(&[("4512", "IPTAL"), ("rapor:2026-12-11 08:00", "ATLANDI")]));
+        assert_eq!(eski.baslangic_imzasi("r").unwrap(), Some(k.tanim_imzasi()));
+        zamanla(&eski, &k, an(datetime!(2026-12-11 15:51))).unwrap();
+        assert_eq!(eski.durumlar().len(), 2, "geçişten sonra değişiklik yoksa gönderim yok");
     }
 
     #[test]

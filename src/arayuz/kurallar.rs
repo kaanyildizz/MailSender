@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     vt::Kolon,
-    yapilandirma::{GonderimTuru, Islem, KaynakTuru, Kosul, Kural, MailKolonu, adresleri_bol, saat_coz},
+    yapilandirma::{Islem, KaynakTuru, Kosul, Kural, MailKolonu, SURE_AZAMI, SureBirimi, adresleri_bol, saat_coz},
 };
 
 const GUNLER: [(u8, &str); 7] = [(1, "Pzt"), (2, "Sal"), (3, "Çar"), (4, "Per"), (5, "Cum"), (6, "Cmt"), (7, "Paz")];
@@ -63,14 +63,11 @@ pub enum KuralMesaji {
     KosulKolon(usize, String),
     KosulIslem(usize, Islem),
     KosulDeger(usize, String),
+    KosulBirim(usize, SureBirimi),
     KosulSil(usize),
-    Gonderim(GonderimTuru),
-    Anahtar(String),
-    Bekleme(String),
     Gun(u8),
     Saat(String),
     BosRapor(bool),
-    Mevcut(bool),
     Kime(String),
     Bilgi(String),
     Konu(String),
@@ -95,16 +92,8 @@ pub fn sorunlar(k: &Kural) -> Vec<String> {
         KaynakTuru::Sorgu if k.sorgu.trim().is_empty() => v.push("SQL sorgusu boş".to_string()),
         _ => {}
     }
-    if k.gonderim.kayit_izler() && k.anahtar_kolon.is_empty() {
-        v.push("Anahtar kolon seçilmedi".into());
-    }
-    if k.gonderim == GonderimTuru::Rapor {
-        if k.rapor_gunleri.is_empty() {
-            v.push("Rapor günü seçilmedi".into());
-        }
-        if saat_coz(&k.rapor_saati).is_none() {
-            v.push("Rapor saati SS:DD biçiminde olmalı (ör. 08:30)".into());
-        }
+    if !k.rapor_gunleri.is_empty() && saat_coz(&k.rapor_saati).is_none() {
+        v.push("Gönderim saati SS:DD biçiminde olmalı (ör. 08:30)".into());
     }
     if adresleri_bol(&k.sabit_alicilar).is_empty() && adresleri_bol(&k.bilgi_alicilar).is_empty() {
         v.push("Alıcı yok".into());
@@ -124,15 +113,20 @@ pub fn sorunlar(k: &Kural) -> Vec<String> {
         if x.kolon.is_empty() {
             v.push(format!("{}. koşulda kolon seçilmedi", i + 1));
         }
+        if x.islem == Islem::KalanSure && x.sure().is_none() {
+            v.push(format!("{}. koşulda kalan süre 1 ile {SURE_AZAMI} arasında bir sayı olmalı", i + 1));
+        }
     }
     v
 }
 
 fn gonderim_kisa(k: &Kural) -> String {
-    match k.gonderim {
-        GonderimTuru::YeniKayitlar => "Yeni kayıtlar".into(),
-        GonderimTuru::Rapor => format!("Rapor {}", k.rapor_saati.trim()),
+    if k.rapor_gunleri.is_empty() {
+        return "Yalnızca değişince".into();
     }
+    let ozet = k.zamanlama_ozeti();
+    let mut c = ozet.chars();
+    c.next().map(|b| b.to_uppercase().chain(c).collect()).unwrap_or(ozet)
 }
 
 impl Uygulama {
@@ -558,13 +552,35 @@ impl Uygulama {
             ]
             .spacing(10)
             .align_y(Center);
-            if x.islem.deger_ister() {
+            if x.islem == Islem::KalanSure {
+                satir = satir.push(
+                    row![
+                        container(girdi("30", &x.deger, move |s| KuralMesaji::KosulDeger(i, s))).width(80),
+                        pick_list(&SureBirimi::HEPSI[..], Some(x.birim.unwrap_or_default()), move |b| Mesaj::Kural(KuralMesaji::KosulBirim(i, b)))
+                            .width(Fill)
+                            .padding([8, 10])
+                            .text_size(14)
+                            .style(tema::secim),
+                    ]
+                    .spacing(8)
+                    .align_y(Center)
+                    .width(Fill),
+                );
+            } else if x.islem.deger_ister() {
                 satir = satir.push(girdi("Değer", &x.deger, move |s| KuralMesaji::KosulDeger(i, s)));
             } else {
                 satir = satir.push(bilesen::yatay_bosluk());
             }
             satir = satir.push(bilesen::ikon_dugme(ikon::KAPAT, "Koşulu kaldır", Some(Mesaj::Kural(KuralMesaji::KosulSil(i)))));
             liste = liste.push(satir);
+            if x.islem == Islem::KalanSure && !x.kolon.is_empty() && x.sure().is_some() {
+                liste = liste.push(bilesen::aciklama(format!(
+                    "{}: tarihi bugün ile bugünden itibaren {} {} sonrası arasında olan kayıtlar (tarihi geçmiş ve boş olanlar hariç; her gün yeniden hesaplanır).",
+                    x.kolon,
+                    x.deger.trim(),
+                    x.birim.unwrap_or_default().etiket()
+                )));
+            }
         }
         if adlar.is_empty() && !k.kosullar.is_empty() {
             liste = liste.push(bilesen::aciklama("Kolonları listelemek için önce veri kaynağını seçin veya sorguyu doğrulayın."));
@@ -574,97 +590,53 @@ impl Uygulama {
             "Koşullar",
             None,
             Some(bilesen::soru(
-                "Sadece bu koşulların hepsini sağlayan kayıtlar için mail gönderilir. SQL sorgusu kullanıyorsanız koşullar sorgunun sonucuna ayrıca uygulanır. Koşul eklemezseniz kaynaktaki tüm kayıtlar dikkate alınır.",
+                "Mailde yalnızca bu koşulların hepsini sağlayan kayıtlar listelenir. \"Kalan süre (tarih)\" bir tarih kolonunu bugünden itibaren seçilen süre içinde dolan kayıtlarla sınırlar (ör. bitiş tarihine 1 aydan az kalanlar); tarihi geçmiş kayıtlar dahil edilmez ve süre her gün yeniden hesaplanır. SQL sorgusu kullanıyorsanız koşullar sorgunun sonucuna ayrıca uygulanır. Koşul eklemezseniz kaynaktaki tüm kayıtlar listelenir.",
             )),
             liste,
         )
     }
 
     fn gonderim_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
-        let secici = bilesen::segment(
-            &[
-                (GonderimTuru::YeniKayitlar, "Yeni kayıtlar geldikçe"),
-                (GonderimTuru::Rapor, "Zamanlanmış rapor"),
-            ],
-            k.gonderim,
-            |t| Mesaj::Kural(KuralMesaji::Gonderim(t)),
-        );
-        let mut icerik = column![secici].spacing(16);
-        let adlar: Vec<String> = self.kolonlar(k).iter().map(|c| c.ad.clone()).collect();
-        match k.gonderim {
-            GonderimTuru::YeniKayitlar => {
-                icerik = icerik.push(
-                    row![
-                        alan(
-                            "Anahtar kolon",
-                            Some("Her kaydı tekil tanımlayan kolon (genellikle objectid veya id). Bir kayda bu mail en fazla bir kez gider; anahtar bunu takip etmek için kullanılır."),
-                            pick_list(adlar, (!k.anahtar_kolon.is_empty()).then(|| k.anahtar_kolon.clone()), |s| Mesaj::Kural(KuralMesaji::Anahtar(s)))
-                                .placeholder("Kolon seçin")
-                                .width(Fill)
-                                .padding([8, 10])
-                                .text_size(14)
-                                .style(tema::secim),
-                        ),
-                        alan(
-                            "Bekleme süresi (saniye)",
-                            Some("Kayıt koşulu sağladıktan sonra bu süre boyunca değişmezse mail gönderilir. Kayıtlar birkaç adımda dolduruluyorsa yarım bilgiyle mail gitmesini önler. 0: hemen gönder."),
-                            girdi("0", &k.bekleme_sn.to_string(), KuralMesaji::Bekleme),
-                        ),
-                    ]
-                    .spacing(20),
-                );
-                icerik = icerik.push(
-                    row![
-                        checkbox(k.mevcutlara_gonder)
-                            .label("Koşula şu an uyan kayıtlara da gönder")
-                            .size(16)
-                            .text_size(14)
-                            .on_toggle(|b| Mesaj::Kural(KuralMesaji::Mevcut(b)))
-                            .style(tema::onay_kutusu),
-                        bilesen::soru("İşaretli değilse mail açıldığında koşula zaten uyan kayıtlar atlanır; mail yalnızca bundan sonra koşula giren kayıtları listeler. İşaretliyse ilk mail, koşula şu an uyan ve daha önce listelenmemiş tüm kayıtları içerir. Bir kayıt aynı mailde en fazla bir kez listelenir."),
-                    ]
-                    .spacing(6)
-                    .align_y(Center),
-                );
-                if k.mevcutlara_gonder {
-                    icerik = icerik.push(bilesen::serit(
-                        Tur::Uyari,
-                        "Kaydettiğinizde koşula şu an uyan ve daha önce listelenmemiş kayıtların tamamı ilk kontrolde tek bir mailde gönderilir. Kaç kayıt olduğunu \"Eşleşen kayıtları say\" ile kontrol edin.",
-                    ));
-                }
-            }
-            GonderimTuru::Rapor => {
-                let mut gunler = row![].spacing(6);
-                for (g, ad) in GUNLER {
-                    gunler = gunler.push(bilesen::cip(ad, k.rapor_gunleri.contains(&g), Mesaj::Kural(KuralMesaji::Gun(g))));
-                }
-                icerik = icerik.push(
-                    row![
-                        alan("Günler", None, gunler),
-                        container(alan("Saat", Some("24 saat biçiminde, ör. 08:30. Servis o saatte çalışmıyorsa rapor, en geç 12 saat içinde açıldığında gönderilir."), girdi("08:00", &k.rapor_saati, KuralMesaji::Saat))).width(150),
-                    ]
-                    .spacing(24),
-                );
-                icerik = icerik.push(
-                    row![
-                        checkbox(k.bos_rapor_gonder)
-                            .label("Koşula uyan kayıt yoksa da gönder")
-                            .size(16)
-                            .text_size(14)
-                            .on_toggle(|b| Mesaj::Kural(KuralMesaji::BosRapor(b)))
-                            .style(tema::onay_kutusu),
-                        bilesen::soru("İşaretlenmezse, rapor saatinde listelenecek kayıt yoksa mail gönderilmez."),
-                    ]
-                    .spacing(6)
-                    .align_y(Center),
-                );
-            }
+        let mut gunler = row![].spacing(6);
+        for (g, ad) in GUNLER {
+            gunler = gunler.push(bilesen::cip(ad, k.rapor_gunleri.contains(&g), Mesaj::Kural(KuralMesaji::Gun(g))));
         }
-        let ipucu = match k.gonderim {
-            GonderimTuru::YeniKayitlar => "Her kontrolde koşula yeni giren kayıtlar tek bir mailde tablo olarak gönderilir; kayıtların tamamı ayrıca Excel ve PDF olarak eklenir. Her kayıt yalnızca bir kez listelenir.",
-            GonderimTuru::Rapor => "Seçilen günlerde ve saatte, o an koşula uyan tüm kayıtların listesi tek mailde gönderilir; tamamı ayrıca Excel ve PDF olarak eklenir. Aynı kayıt her raporda yer alabilir.",
-        };
-        kart("Gönderim", None, Some(bilesen::soru(ipucu)), icerik)
+        let mut icerik = column![
+            row![
+                alan("Günler", Some("Gün seçmezseniz mail yalnızca tanımı değişince gönderilir."), gunler),
+                container(alan("Saat", Some("24 saat biçiminde, ör. 08:30. Servis o saatte çalışmıyorsa mail, en geç 12 saat içinde açıldığında gönderilir."), girdi("08:00", &k.rapor_saati, KuralMesaji::Saat))).width(150),
+            ]
+            .spacing(24),
+            row![
+                checkbox(k.bos_rapor_gonder)
+                    .label("Koşula uyan kayıt yoksa da gönder")
+                    .size(16)
+                    .text_size(14)
+                    .on_toggle(|b| Mesaj::Kural(KuralMesaji::BosRapor(b)))
+                    .style(tema::onay_kutusu),
+                bilesen::soru("İşaretlenmezse, gönderim anında koşula uyan kayıt yoksa mail gönderilmez."),
+            ]
+            .spacing(6)
+            .align_y(Center),
+        ]
+        .spacing(16);
+        // Kaydedilmiş tanıma göre gönderimi tetikleyen bir değişiklik varsa uyarılır.
+        let kayitli = self.kayitli.kurallar.iter().find(|x| x.id == k.id);
+        let tetikler = k.aktif && kayitli.is_none_or(|x| !x.aktif || x.tanim_imzasi() != k.tanim_imzasi());
+        if tetikler {
+            icerik = icerik.push(bilesen::serit(
+                Tur::Uyari,
+                "Kaydettiğinizde bu mail, koşula şu an uyan tüm kayıtlarla hemen bir kez gönderilir (mail aktif edildi veya veri kaynağı, koşul, gönderim zamanı ya da alıcı değişti). Kaç kayıt olduğunu \"Eşleşen kayıtları say\" ile kontrol edin.",
+            ));
+        }
+        kart(
+            "Gönderim",
+            None,
+            Some(bilesen::soru(
+                "Seçilen günlerde ve saatte, o an koşula uyan tüm kayıtların listesi tek mailde gönderilir; tamamı ayrıca Excel ve PDF olarak eklenir. Aynı kayıt her mailde yer alır. Ayrıca mail aktif edildiğinde veya veri kaynağı, koşullar, gönderim zamanı ya da alıcılar değişip kaydedildiğinde hemen bir kez gönderilir. Konu, mesaj ve maildeki kolonlardaki değişiklikler hemen gönderim yapmaz; sonraki mailde kullanılır.",
+            )),
+            icerik,
+        )
     }
 
     fn alici_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
@@ -897,11 +869,9 @@ pub fn kurali_duzenle(k: &mut Kural, m: KuralMesaji) {
             if k.sema != t.sema || k.tablo != t.ad {
                 k.sema = t.sema;
                 k.tablo = t.ad;
-                // Başka tablonun anahtarı burada anlamsız; birincil anahtar yeniden önerilir.
-                k.anahtar_kolon.clear();
             }
         }
-        M::KosulEkle => k.kosullar.push(Kosul { kolon: String::new(), islem: Islem::Esit, deger: String::new() }),
+        M::KosulEkle => k.kosullar.push(Kosul::default()),
         M::KosulKolon(i, s) => {
             if let Some(x) = k.kosullar.get_mut(i) {
                 x.kolon = s;
@@ -910,6 +880,14 @@ pub fn kurali_duzenle(k: &mut Kural, m: KuralMesaji) {
         M::KosulIslem(i, s) => {
             if let Some(x) = k.kosullar.get_mut(i) {
                 x.islem = s;
+                if s == Islem::KalanSure {
+                    x.birim.get_or_insert_default();
+                    if x.sure().is_none() {
+                        x.deger = "30".into();
+                    }
+                } else {
+                    x.birim = None;
+                }
             }
         }
         M::KosulDeger(i, s) => {
@@ -917,16 +895,15 @@ pub fn kurali_duzenle(k: &mut Kural, m: KuralMesaji) {
                 x.deger = s;
             }
         }
+        M::KosulBirim(i, b) => {
+            if let Some(x) = k.kosullar.get_mut(i) {
+                x.birim = Some(b);
+            }
+        }
         M::KosulSil(i) => {
             if i < k.kosullar.len() {
                 k.kosullar.remove(i);
             }
-        }
-        M::Gonderim(t) => k.gonderim = t,
-        M::Anahtar(s) => k.anahtar_kolon = s,
-        M::Bekleme(s) => {
-            let rakam: String = s.chars().filter(char::is_ascii_digit).collect();
-            k.bekleme_sn = rakam.parse().unwrap_or(0).min(86_400);
         }
         M::Gun(g) => {
             if let Some(i) = k.rapor_gunleri.iter().position(|x| *x == g) {
@@ -938,7 +915,6 @@ pub fn kurali_duzenle(k: &mut Kural, m: KuralMesaji) {
         }
         M::Saat(s) => k.rapor_saati = s.chars().filter(|c| c.is_ascii_digit() || *c == ':').take(5).collect(),
         M::BosRapor(b) => k.bos_rapor_gonder = b,
-        M::Mevcut(b) => k.mevcutlara_gonder = b,
         M::Kime(s) => k.sabit_alicilar = s,
         M::Bilgi(s) => k.bilgi_alicilar = s,
         M::Konu(s) => k.konu = s,
@@ -982,7 +958,14 @@ mod testler {
         kurali_duzenle(&mut k, KuralMesaji::KosulEkle);
         kurali_duzenle(&mut k, KuralMesaji::KosulKolon(0, "durum".into()));
         kurali_duzenle(&mut k, KuralMesaji::KosulDeger(0, "ONAY".into()));
-        assert_eq!(k.kosullar[0], Kosul { kolon: "durum".into(), islem: Islem::Esit, deger: "ONAY".into() });
+        assert_eq!(k.kosullar[0], Kosul { kolon: "durum".into(), islem: Islem::Esit, deger: "ONAY".into(), birim: None });
+        kurali_duzenle(&mut k, KuralMesaji::KosulIslem(0, Islem::KalanSure));
+        assert_eq!((k.kosullar[0].deger.as_str(), k.kosullar[0].birim), ("30", Some(SureBirimi::Gun)), "geçersiz değer 30 güne çevrilir");
+        kurali_duzenle(&mut k, KuralMesaji::KosulDeger(0, "1".into()));
+        kurali_duzenle(&mut k, KuralMesaji::KosulBirim(0, SureBirimi::Ay));
+        assert_eq!(k.kosullar[0].aciklama(), "durum bugünden itibaren 1 ay içinde");
+        kurali_duzenle(&mut k, KuralMesaji::KosulIslem(0, Islem::Esit));
+        assert_eq!(k.kosullar[0].birim, None);
         kurali_duzenle(&mut k, KuralMesaji::KosulSil(0));
         assert!(k.kosullar.is_empty());
 
@@ -996,27 +979,24 @@ mod testler {
         kurali_duzenle(&mut k, KuralMesaji::KolonSec("c".into(), false));
         assert_eq!(k.mail_kolonlari, vec![MailKolonu { kolon: "a".into(), baslik: String::new() }, MailKolonu { kolon: "b".into(), baslik: "Bé".into() }]);
 
-        kurali_duzenle(&mut k, KuralMesaji::Bekleme("12a3".into()));
-        assert_eq!(k.bekleme_sn, 123);
         kurali_duzenle(&mut k, KuralMesaji::Gun(6));
         kurali_duzenle(&mut k, KuralMesaji::Gun(1));
         assert_eq!(k.rapor_gunleri, vec![2, 3, 4, 5, 6]);
         kurali_duzenle(&mut k, KuralMesaji::Saat("08:30x9".into()));
         assert_eq!(k.rapor_saati, "08:30");
-
-        k.anahtar_kolon = "id".into();
-        kurali_duzenle(&mut k, KuralMesaji::Tablo(crate::arayuz::TabloSecenegi { sema: "public".into(), ad: "t2".into() }));
-        assert!(k.anahtar_kolon.is_empty(), "tablo değişince anahtar temizlenmeli");
     }
 
     #[test]
     fn eksikler() {
-        let mut k = Kural { konu: "x".into(), sabit_alicilar: "a@b.c".into(), tablo: "t".into(), anahtar_kolon: "id".into(), ..Kural::default() };
+        let mut k = Kural { konu: "x".into(), sabit_alicilar: "a@b.c".into(), tablo: "t".into(), ..Kural::default() };
         assert!(sorunlar(&k).is_empty());
         k.sabit_alicilar = "bozuk adres".into();
         assert!(sorunlar(&k).iter().any(|s| s.contains("Geçersiz")));
-        k.gonderim = GonderimTuru::Rapor;
         k.rapor_saati = "25:00".into();
         assert!(sorunlar(&k).iter().any(|s| s.contains("saati")));
+        k.rapor_gunleri.clear();
+        assert!(!sorunlar(&k).iter().any(|s| s.contains("saati")), "gün yoksa saat aranmaz");
+        k.kosullar.push(Kosul { kolon: "bitis".into(), islem: Islem::KalanSure, deger: "0".into(), birim: Some(SureBirimi::Gun) });
+        assert!(sorunlar(&k).iter().any(|s| s.contains("kalan süre")));
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! Veritabanındaki tablo, view veya SELECT sorgularında tanımlanan koşulu
 //! sağlayan kayıtları tek bir kurumsal e-postada tablo olarak (tamamı Excel ve
-//! PDF ekinde) gönderir: yeni kayıtlar geldikçe veya zamanlanmış rapor olarak.
+//! PDF ekinde) gönderir: seçilen gün ve saatte ve mailin tanımı değişince.
 //!
 //! - `MailSender.exe`           : yapılandırma arayüzü (çift tıklama).
 //! - `MailSender.exe --servis`  : Windows servisi (servis yöneticisi başlatır).

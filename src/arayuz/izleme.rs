@@ -417,23 +417,18 @@ impl Uygulama {
         for (i, k) in self.kayitli.kurallar.iter().enumerate() {
             let hata = self.kural_durumlari.get(&k.id).map(|(h, _)| h.as_str()).filter(|h| !h.is_empty());
             let izleme = self.kural_izleme.get(&k.id);
-            let rapor = k.gonderim == crate::yapilandirma::GonderimTuru::Rapor;
             let (tur, durum, aciklama): (Tur, String, Option<String>) = if !k.aktif {
                 (Tur::Notr, "Pasif".into(), Some("Pasif mailler kontrol edilmez ve gönderilmez.".into()))
             } else if let Some(h) = hata {
                 (Tur::Hata, "Hazırlanamıyor".into(), Some(format!("Neden: {h}\nNe yapmalı: Mailler sayfasında bu maili açıp kırmızı şeritteki sorunu giderin; Veritabanı sayfasında bağlantıyı test edin.")))
             } else if let Some(&(zaman, n)) = izleme {
-                let ne = if rapor { "Son raporda" } else { "Son kontrol" };
-                let metin = format!("{ne} {} · koşula uyan {n} kayıt", zaman_metni(zaman));
-                if n == 0 {
-                    (Tur::Uyari, metin, Some(format!("Koşula uyan kayıt olmadığı için mail gönderilmiyor. {}\nNe yapmalı: Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın; hangi koşulun kayıtları elediği orada görünür.", k.secim_ozeti())))
-                } else if !rapor && !k.mevcutlara_gonder {
-                    (Tur::Basari, metin, Some("Mail açıldığında koşula zaten uyan kayıtlar atlanır; mail yalnızca sonradan koşula giren kayıtlara gider. Mevcut kayıtlara da gönderilmesi için Mailler sayfasında \"Koşula şu an uyan kayıtlara da gönder\"i işaretleyin.".into()))
+                let metin = format!("Son kontrol {} · koşula uyan {n} kayıt", zaman_metni(zaman));
+                let zamanlama = format!("Zamanlama: {}.", k.zamanlama_ozeti());
+                if n == 0 && !k.bos_rapor_gonder {
+                    (Tur::Uyari, metin, Some(format!("{zamanlama} Koşula uyan kayıt olmadığı için şu an mail gönderilmez. {}\nNe yapmalı: Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın; hangi koşulun kayıtları elediği orada görünür.", k.secim_ozeti())))
                 } else {
-                    (Tur::Basari, metin, None)
+                    (Tur::Basari, metin, Some(zamanlama))
                 }
-            } else if rapor {
-                (Tur::Bilgi, format!("Rapor saati bekleniyor ({})", k.rapor_saati), None)
             } else {
                 (Tur::Bilgi, "Servis henüz kontrol etmedi".into(), Some("Servis çalışıyorsa birkaç saniye içinde kontrol eder. Servis sayfasından servisin çalıştığını kontrol edin.".into()))
             };
@@ -454,7 +449,7 @@ impl Uygulama {
                 c = c.push(text(a).size(12).color(renk));
             }
             if let Some((n, neden)) = self.gonderilemeyen.get(&k.id) {
-                let mut m = format!("{n} kayıt gönderilemedi. Neden: {}", neden.trim());
+                let mut m = format!("{n} gönderim yapılamadı. Neden: {}", neden.trim());
                 if let Some(o) = ne_yapmali(neden) {
                     m.push_str(&format!("\nNe yapmalı: {o}"));
                 }
@@ -492,11 +487,9 @@ fn ne_yapmali(neden: &str) -> Option<&'static str> {
     let n = neden.to_lowercase();
     let var = |a: &[&str]| a.iter().any(|x| n.contains(x));
     Some(if var(&["koşula uyan kayıt yok"]) {
-        "Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın. 0 çıkıyorsa koşulları (özellikle tarih ve metin değerlerini) kontrol edin. Kayıt olmasa da rapor gitsin istiyorsanız \"Koşula uyan kayıt yoksa da gönder\"i işaretleyin."
-    } else if var(&["artık koşulu sağlamıyor"]) {
-        "Kayıt, mail gönderilmeden hemen önce değişti ve koşuldan çıktı. Değişiklik bilerek yapıldıysa bir şey yapmanız gerekmez."
-    } else if var(&["daha yeni bir rapor"]) {
-        "Servis kapalıyken birden fazla rapor saati geçmiş; yalnızca en yenisi gönderildi. Bir şey yapmanız gerekmez."
+        "Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın. 0 çıkıyorsa koşulları (özellikle tarih ve metin değerlerini) kontrol edin. Kayıt olmasa da mail gitsin istiyorsanız \"Koşula uyan kayıt yoksa da gönder\"i işaretleyin."
+    } else if var(&["tek mail gönderildi", "daha yeni bir rapor"]) {
+        "Aynı anda birden çok gönderim sıradaydı; tek mail gönderildi. Bir şey yapmanız gerekmez."
     } else if var(&["mail tanımı silinmiş"]) {
         "Bu mail Mailler sayfasından silindiği için gönderilmedi."
     } else if var(&["mail pasif"]) {
@@ -543,7 +536,7 @@ mod testler {
 
     #[test]
     fn ne_yapmali_onerileri() {
-        assert!(ne_yapmali("Koşula uyan kayıt yok; rapor gönderilmedi").unwrap().contains("Eşleşen kayıtları say"));
+        assert!(ne_yapmali("Koşula uyan kayıt yok; mail gönderilmedi (zamanlanmış gönderim).").unwrap().contains("Eşleşen kayıtları say"));
         assert!(ne_yapmali("kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57)").unwrap().contains("Kullanıcı adı ve şifre"));
         assert!(ne_yapmali("bambaşka bir şey").is_none());
     }

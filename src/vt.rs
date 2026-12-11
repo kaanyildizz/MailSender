@@ -220,15 +220,12 @@ pub struct Plan {
     pub kolonlar: Vec<String>,
     /// Okunan kolonların ek dosyalardaki hücre türü.
     pub bicimler: HashMap<String, Bicim>,
-    anahtar_var: bool,
     secim: String,
     from_where: String,
     parametreler: Vec<String>,
     /// Teşhis için: kaynağın FROM kısmı ve her koşul ayrı ayrı.
     from: String,
     parcalar: Vec<KosulParcasi>,
-    /// Anahtarlı türlerde örtük koşul: (anahtar kolon adı, SQL).
-    anahtar_kosulu: Option<(String, String)>,
 }
 
 /// Tek bir koşulun SQL'i: `on $n::text arka` (değer yoksa yalnızca `on`).
@@ -289,25 +286,14 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     let turler: HashMap<&str, &Kolon> = katalog.iter().map(|x| (x.ad.as_str(), x)).collect();
     let tum: Vec<String> = katalog.iter().filter(|x| x.varsayilan).map(|x| x.ad.clone()).collect();
     let kolonlar = kullanilan_kolonlar(k, &tum);
-    let anahtar_var = k.gonderim.kayit_izler();
-    if anahtar_var && k.anahtar_kolon.is_empty() {
-        bail!("Anahtar kolon seçilmemiş");
-    }
 
-    let mut denetle: Vec<&str> = kolonlar.iter().map(String::as_str).chain(k.kosullar.iter().map(|x| x.kolon.as_str())).collect();
-    if anahtar_var {
-        denetle.push(&k.anahtar_kolon);
-    }
+    let denetle: Vec<&str> = kolonlar.iter().map(String::as_str).chain(k.kosullar.iter().map(|x| x.kolon.as_str())).collect();
     let eksik: Vec<&str> = denetle.into_iter().filter(|x| !turler.contains_key(x)).collect();
     if !eksik.is_empty() {
         bail!("Kaynakta olmayan kolon: {}", eksik.join(", "));
     }
 
     let mut kosullar = Vec::new();
-    let anahtar_kosulu = anahtar_var.then(|| (k.anahtar_kolon.clone(), format!("kaynak.{} IS NOT NULL", tirnakla(&k.anahtar_kolon))));
-    if let Some((_, sql)) = &anahtar_kosulu {
-        kosullar.push(sql.clone());
-    }
     let mut parametreler = Vec::new();
     let mut parcalar = Vec::new();
     for x in &k.kosullar {
@@ -327,6 +313,22 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
             Islem::BosMetin => (format!("{kol}::text = ''"), String::new(), None),
             Islem::Icerir => (format!("{kol}::text ILIKE "), String::new(), Some(format!("%{}%", like_kacis(&x.deger)))),
             Islem::IleBaslar => (format!("{kol}::text ILIKE "), String::new(), Some(format!("{}%", like_kacis(&x.deger)))),
+            Islem::KalanSure => {
+                // Bugün (dahil) ile bugün + N birim (dahil) arası; geçmiş tarihler hariç.
+                // Parametre yalnızca sayı ve sabit birim adından oluşur ("30 days").
+                if !matches!(turler[x.kolon.as_str()].oid, 1082 | 1114 | 1184) {
+                    bail!("Kalan süre koşulu yalnızca tarih kolonlarında kullanılabilir; '{}' tarih kolonu değil", x.kolon);
+                }
+                let Some(n) = x.sure() else {
+                    bail!("'{}' kalan süre koşulunda süre 1 ile {} arasında bir sayı olmalı", x.kolon, crate::yapilandirma::SURE_AZAMI);
+                };
+                let birim = x.birim.unwrap_or_default().sql();
+                (
+                    format!("({kol} >= CURRENT_DATE AND {kol} < CURRENT_DATE + "),
+                    "::interval + interval '1 day')".to_string(),
+                    Some(format!("{n} {birim}")),
+                )
+            }
         };
         let parca = KosulParcasi { aciklama: x.aciklama(), on, arka, deger };
         if let Some(d) = &parca.deger {
@@ -340,9 +342,6 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     }
 
     let mut secim = Vec::new();
-    if anahtar_var {
-        secim.push(format!("kaynak.{}::text", tirnakla(&k.anahtar_kolon)));
-    }
     secim.extend(kolonlar.iter().map(|x| bicimle(turler[x.as_str()])));
     if secim.is_empty() {
         secim.push("NULL".into());
@@ -352,38 +351,22 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     Ok(Plan {
         kolonlar,
         bicimler,
-        anahtar_var,
         secim: secim.join(", "),
         from_where: format!("{from} WHERE {}", kosullar.join(" AND ")),
         parametreler,
         from,
         parcalar,
-        anahtar_kosulu,
     })
 }
 
 #[derive(Debug, Clone)]
 pub struct Satir {
-    pub anahtar: String,
     pub degerler: HashMap<String, Option<String>>,
 }
 
-impl Satir {
-    /// Kaydın değişip değişmediğini anlamak için kullanılan özet.
-    pub fn parmak_izi(&self, kolonlar: &[String]) -> String {
-        kolonlar
-            .iter()
-            .map(|k| self.degerler.get(k).cloned().flatten().unwrap_or_else(|| "\u{0}".into()))
-            .collect::<Vec<_>>()
-            .join("\u{1f}")
-    }
-}
-
 fn satira(plan: &Plan, r: &Row) -> Satir {
-    let ofset = usize::from(plan.anahtar_var);
-    let anahtar = if plan.anahtar_var { r.get::<_, Option<String>>(0).unwrap_or_default() } else { String::new() };
-    let degerler = plan.kolonlar.iter().enumerate().map(|(i, k)| (k.clone(), r.get::<_, Option<String>>(i + ofset))).collect();
-    Satir { anahtar, degerler }
+    let degerler = plan.kolonlar.iter().enumerate().map(|(i, k)| (k.clone(), r.get::<_, Option<String>>(i))).collect();
+    Satir { degerler }
 }
 
 /// Koşulu sağlayan tüm kayıtlar (en fazla AZAMI_SATIR).
@@ -393,40 +376,6 @@ pub async fn eslesenler(c: &Client, plan: &Plan) -> Result<Vec<Satir>> {
     if satirlar.len() > AZAMI_SATIR {
         bail!("Koşulu sağlayan kayıt sayısı {AZAMI_SATIR}'i aşıyor; koşulları daraltın");
     }
-    Ok(satirlar.iter().map(|r| satira(plan, r)).collect())
-}
-
-/// Koşulu sağlayan kayıtların sadece anahtarları (tekil). Kolon değerleri gerekmediğinde.
-pub async fn eslesen_anahtarlar(c: &Client, plan: &Plan, anahtar_kolon: &str) -> Result<Vec<String>> {
-    let sql = format!(
-        "SELECT DISTINCT kaynak.{}::text {} LIMIT {}",
-        tirnakla(anahtar_kolon),
-        plan.from_where,
-        AZAMI_SATIR + 1
-    );
-    let satirlar = oku(c, &sql, &plan.parametreler).await.context("Kural sorgusu çalışmadı")?;
-    if satirlar.len() > AZAMI_SATIR {
-        bail!("Koşulu sağlayan kayıt sayısı {AZAMI_SATIR}'i aşıyor; koşulları daraltın");
-    }
-    Ok(satirlar.iter().map(|r| r.get::<_, String>(0)).collect())
-}
-
-/// Anahtarları verilen kayıtlardan hâlâ koşulu sağlayanlar.
-pub async fn anahtarlarla(c: &Client, plan: &Plan, anahtar_kolon: &str, anahtarlar: &[String]) -> Result<Vec<Satir>> {
-    if anahtarlar.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut p = plan.parametreler.clone();
-    p.push(anahtarlar.join("\u{1f}"));
-    let sql = format!(
-        "SELECT {} {} AND kaynak.{}::text = ANY (string_to_array(${}::text, chr(31))) LIMIT {}",
-        plan.secim,
-        plan.from_where,
-        tirnakla(anahtar_kolon),
-        p.len(),
-        AZAMI_SATIR + 1
-    );
-    let satirlar = oku(c, &sql, &p).await.context("Kayıt okunamadı")?;
     Ok(satirlar.iter().map(|r| satira(plan, r)).collect())
 }
 
@@ -446,10 +395,6 @@ pub async fn sayim(c: &Client, plan: &Plan) -> Result<Sayim> {
     let r = oku(c, &format!("SELECT count(*) {}", plan.from), &[]).await.context("Sayım sorgusu çalışmadı")?;
     let kaynak: i64 = r[0].get(0);
     let mut kosullar = Vec::new();
-    if let Some((ad, sql)) = &plan.anahtar_kosulu {
-        let r = oku(c, &format!("SELECT count(*) {} WHERE {sql}", plan.from), &[]).await.context("Sayım sorgusu çalışmadı")?;
-        kosullar.push((format!("anahtar kolon {ad} dolu"), r[0].get(0)));
-    }
     for p in &plan.parcalar {
         let deger: Vec<String> = p.deger.iter().cloned().collect();
         let sql = format!("SELECT count(*) {} WHERE {}", plan.from, p.sql(1));

@@ -384,13 +384,6 @@ impl Uygulama {
                 let d = match r {
                     Ok((kolonlar, pk)) => {
                         self.son_kolonlar.insert(kural_id.clone(), kolonlar.clone());
-                        // Tablo seçilince anahtar boşsa birincil anahtar önerilir.
-                        if let Some(k) = self.yap.kurallar.iter_mut().find(|k| k.id == kural_id)
-                            && k.anahtar_kolon.is_empty()
-                            && let Some(p) = &pk
-                        {
-                            k.anahtar_kolon = p.clone();
-                        }
                         Yukleme::Hazir((kolonlar, pk))
                     }
                     Err(e) => Yukleme::Hata(e),
@@ -462,7 +455,7 @@ impl Uygulama {
             Mesaj::TekrarGonder(kural_id) => return self.tekrar_gonder(kural_id),
             Mesaj::TekrarGeldi(r) => {
                 match r {
-                    Ok(n) if n > 0 => self.bildir(Tur::Basari, format!("{n} kayıt tekrar kuyruğa alındı; servis bir sonraki kontrolde tek mailde gönderir.")),
+                    Ok(n) if n > 0 => self.bildir(Tur::Basari, format!("{n} gönderim tekrar kuyruğa alındı; servis bir sonraki kontrolde koşula uyan tüm kayıtlarla gönderir.")),
                     Ok(_) => self.bildir(Tur::Uyari, "Gönderilemeyen kayıt kalmadı."),
                     Err(e) => self.bildir(Tur::Hata, format!("Kuyruğa alınamadı: {e}")),
                 }
@@ -697,11 +690,17 @@ mod goruntu {
             cek(&u, &format!("kural{i:02}_tam"), 3000.0, &cikti);
         }
 
-        // "Mevcut kayıtlara da gönder" seçeneği ve aranabilir tablo seçici
-        if let Some(i) = u.yap.kurallar.iter().position(|k| k.kaynak == crate::yapilandirma::KaynakTuru::Tablo && k.gonderim != crate::yapilandirma::GonderimTuru::Rapor) {
+        // Kalan süre koşulu, "hemen gönderilecek" uyarısı ve aranabilir tablo seçici
+        if let Some(i) = u.yap.kurallar.iter().position(|k| k.kaynak == crate::yapilandirma::KaynakTuru::Tablo) {
             u.kural.sec(&u.yap, i);
-            u.yap.kurallar[i].mevcutlara_gonder = true;
-            cek(&u, "kural_mevcut", 1500.0, &cikti);
+            u.yap.kurallar[i].kosullar.push(crate::yapilandirma::Kosul {
+                kolon: "yr_bitis_trh".into(),
+                islem: crate::yapilandirma::Islem::KalanSure,
+                deger: "1".into(),
+                birim: Some(crate::yapilandirma::SureBirimi::Ay),
+            });
+            u.yap.kurallar[i].aktif = true;
+            cek(&u, "kural_kalan_sure", 3000.0, &cikti);
             u.kural.sayi = Some(Yukleme::Hazir(crate::vt::Sayim {
                 eslesen: 0,
                 kaynak: Some(1250),
@@ -768,11 +767,11 @@ mod goruntu {
 
             let l = |zaman: &str, seviye: Tur, metin: &str| LogSatiri { zaman: zaman.into(), seviye, metin: metin.into() };
             u.son_loglar = vec![
-                l("15:21:06", Tur::Bilgi, "Mail 'Yeni başvurular': 3 yeni kayıt listesi gönderildi. Alıcılar: basvuru@kurum.gov.tr. Konu: 3 yeni başvuru. Ekler: Yeni_basvurular_20261211_1521.xlsx (8 KB), Yeni_basvurular_20261211_1521.pdf (27 KB). Kayıtlar: 1041, 1042, 1043"),
-                l("15:21:03", Tur::Bilgi, "Mail 'Yeni başvurular': koşula yeni uyan 3 kayıt kuyruğa alındı: 1041, 1042, 1043"),
-                l("15:20:58", Tur::Bilgi, "Mail 'Yeni başvurular' değişti: koşullar (önceki: Kaynak: public.basvuru; koşullar: durum eşittir (=) 'YENI'.). Seçim değiştiği için mail yeniden başlatılacak; koşula şu an uyan ve daha önce gönderilmemiş kayıtlar gönderilecek."),
+                l("15:21:06", Tur::Bilgi, "Mail 'Yeni başvurular': tanım değişikliği maili (3 kayıt) gönderildi. Alıcılar: basvuru@kurum.gov.tr. Konu: 3 yeni başvuru. Ekler: Yeni_basvurular_20261211_1521.xlsx (8 KB), Yeni_basvurular_20261211_1521.pdf (27 KB)."),
+                l("15:21:03", Tur::Bilgi, "Mail 'Yeni başvurular': koşula uyan kayıt sayısı 3 (önceki: 2)"),
+                l("15:20:58", Tur::Bilgi, "Mail 'Yeni başvurular' değişti: koşullar (önceki: Kaynak: public.basvuru; koşullar: durum eşittir (=) 'YENI'). Mail hemen gönderilecek (koşula şu an uyan tüm kayıtlar). Güncel tanım: Kaynak: public.basvuru; koşullar: basvuru_trh bugünden itibaren 30 gün içinde; zamanlama: her gün 08:00; kayıt yoksa: gönderilmez; alıcı: 1 Kime, 0 CC"),
                 l("15:10:41", Tur::Hata, "Mail 'Tahsis raporu': kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57 Client not authenticated to send mail.)"),
-                l("15:00:12", Tur::Bilgi, "Mail 'Yapı ruhsatı' izleniyor: son 10 dk'da 120 kontrol, koşula uyan 7 kayıt, yeni kayıt yok; koşula uyan kayıtların hepsi daha önce listelendi veya atlandı."),
+                l("15:00:12", Tur::Bilgi, "Mail 'Yapı ruhsatı' izleniyor: son 10 dk'da 20 kontrol, koşula şu an uyan 7 kayıt; sonraki zamanlanmış gönderim: 12.12.2026 08:00."),
             ];
             if let Some(k) = u.kayitli.kurallar.get(1) {
                 u.gonderilemeyen.insert(k.id.clone(), (2, "kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57)".into()));

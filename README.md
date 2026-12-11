@@ -35,10 +35,12 @@ Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar
 
 Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır.
 
-İki gönderim türü vardır:
+Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Mail iki durumda gider:
 
-- **Yeni kayıtlar geldikçe**: her kontrolde koşula yeni giren kayıtlar tek mailde gider. Bir kayıt yalnızca bir kez listelenir. İsterseniz koşula şu an uyan kayıtlar da ilk mailde gönderilir.
-- **Zamanlanmış rapor**: seçilen gün ve saatte koşula o an uyan tüm kayıtlar tek mailde gider.
+- **Seçilen gün ve saatte** (ör. her gün 08:00).
+- **Mail tanımı değişince hemen**: mail aktif edildiğinde veya veri kaynağı, koşullar, gönderim zamanı ya da alıcılar değişip kaydedildiğinde. Konu, mesaj ve kolon değişiklikleri hemen gönderim yapmaz; sonraki mailde kullanılır.
+
+Koşullar sabit değerlerle (ör. `durum = 'ONAY'`) ve **kalan süre** ile kurulabilir: bir tarih kolonunun bugünden itibaren N gün/hafta/ay/yıl içinde dolduğu kayıtlar (ör. "bitiş tarihine 1 aydan az kalan ruhsatlar"). Süre her gün yeniden hesaplanır; ikisi birlikte kullanılabilir.
 
 ## Takip
 

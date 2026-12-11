@@ -150,9 +150,10 @@ impl Default for ServisAyari {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Islem {
+    #[default]
     Esit,
     EsitDegil,
     Buyuk,
@@ -164,10 +165,12 @@ pub enum Islem {
     BosMetin,
     Icerir,
     IleBaslar,
+    /// Tarih kolonu bugünden itibaren N gün/hafta/ay/yıl içinde (geçmiş tarihler hariç).
+    KalanSure,
 }
 
 impl Islem {
-    pub const HEPSI: [Islem; 11] = [
+    pub const HEPSI: [Islem; 12] = [
         Islem::Esit,
         Islem::EsitDegil,
         Islem::Buyuk,
@@ -179,6 +182,7 @@ impl Islem {
         Islem::BosMetin,
         Islem::Icerir,
         Islem::IleBaslar,
+        Islem::KalanSure,
     ];
 
     pub fn etiket(self) -> &'static str {
@@ -194,6 +198,7 @@ impl Islem {
             Islem::BosMetin => "boş metin ('')",
             Islem::Icerir => "içerir",
             Islem::IleBaslar => "ile başlar",
+            Islem::KalanSure => "kalan süre (tarih)",
         }
     }
 
@@ -203,14 +208,62 @@ impl Islem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Kalan süre koşulunun birimi.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SureBirimi {
+    #[default]
+    Gun,
+    Hafta,
+    Ay,
+    Yil,
+}
+
+impl SureBirimi {
+    pub const HEPSI: [SureBirimi; 4] = [SureBirimi::Gun, SureBirimi::Hafta, SureBirimi::Ay, SureBirimi::Yil];
+
+    pub fn etiket(self) -> &'static str {
+        match self {
+            SureBirimi::Gun => "gün",
+            SureBirimi::Hafta => "hafta",
+            SureBirimi::Ay => "ay",
+            SureBirimi::Yil => "yıl",
+        }
+    }
+
+    /// PostgreSQL interval birimi (sabit metin; kullanıcı girdisi değil).
+    pub fn sql(self) -> &'static str {
+        match self {
+            SureBirimi::Gun => "days",
+            SureBirimi::Hafta => "weeks",
+            SureBirimi::Ay => "months",
+            SureBirimi::Yil => "years",
+        }
+    }
+}
+
+impl std::fmt::Display for SureBirimi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.etiket())
+    }
+}
+
+/// Kalan süre koşulunda girilebilecek en büyük sayı.
+pub const SURE_AZAMI: u32 = 36_500;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Kosul {
     pub kolon: String,
     pub islem: Islem,
+    /// Kalan süre koşulunda sayı (ör. "30").
     #[serde(default)]
     pub deger: String,
+    /// Yalnızca kalan süre koşulunda: deger'in birimi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birim: Option<SureBirimi>,
 }
+
 
 impl std::fmt::Display for Islem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -219,7 +272,16 @@ impl std::fmt::Display for Islem {
 }
 
 impl Kosul {
+    /// Kalan süre koşulunun sayısı (1..SURE_AZAMI); geçersizse None.
+    pub fn sure(&self) -> Option<u32> {
+        self.deger.trim().parse::<u32>().ok().filter(|n| (1..=SURE_AZAMI).contains(n))
+    }
+
     pub fn aciklama(&self) -> String {
+        if self.islem == Islem::KalanSure {
+            let birim = self.birim.unwrap_or_default();
+            return format!("{} bugünden itibaren {} {} içinde", self.kolon, self.deger.trim(), birim.etiket());
+        }
         if self.islem.deger_ister() {
             format!("{} {} '{}'", self.kolon, self.islem.etiket(), self.deger)
         } else {
@@ -236,25 +298,6 @@ pub enum KaynakTuru {
     Tablo,
     /// Kullanıcının yazdığı SELECT sorgusu (join'li sorgular için).
     Sorgu,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GonderimTuru {
-    /// Koşula yeni giren kayıtlar her kontrolde tek mailde tablo olarak gider.
-    /// Eski "her kayıt için ayrı mail" (her_kayit) ayarları bu türe çevrilir.
-    #[default]
-    #[serde(alias = "her_kayit")]
-    YeniKayitlar,
-    /// Belirlenen gün ve saatte o an koşula uyan tüm kayıtların listesi gider.
-    Rapor,
-}
-
-impl GonderimTuru {
-    /// Kayıtları tek tek izleyip yeni gelenleri tespit eden türler.
-    pub fn kayit_izler(self) -> bool {
-        !matches!(self, GonderimTuru::Rapor)
-    }
 }
 
 /// Mailde gösterilecek bir kolon ve başlığı.
@@ -285,22 +328,25 @@ pub struct Kural {
     pub tablo: String,
     /// KaynakTuru::Sorgu için SELECT sorgusu.
     pub sorgu: String,
-    /// Her kaydı tekil tanımlayan kolon (rapor türünde gerekmez).
-    pub anahtar_kolon: String,
     #[serde(rename = "kosul")]
     pub kosullar: Vec<Kosul>,
-    pub gonderim: GonderimTuru,
-    /// Kayıt bu kadar saniye değişmeden koşulu sağlarsa gönderilir.
-    pub bekleme_sn: u64,
-    /// Mail açıldığında (veya seçim değiştiğinde) koşula o an uyan kayıtlara da
-    /// gönderilsin mi? false: bu kayıtlar ATLANDI olur, yalnızca sonradan uyanlara gider.
-    pub mevcutlara_gonder: bool,
-    /// Rapor günleri: 1 = Pazartesi ... 7 = Pazar.
+    /// Gönderim günleri: 1 = Pazartesi ... 7 = Pazar. Boşsa yalnızca tanım değişince gönderilir.
     pub rapor_gunleri: Vec<u8>,
-    /// Rapor saati, SS:DD (ör. 08:30).
+    /// Gönderim saati, SS:DD (ör. 08:30).
     pub rapor_saati: String,
-    /// Koşula uyan kayıt yokken de rapor gönderilsin mi?
+    /// Koşula uyan kayıt yokken de mail gönderilsin mi?
     pub bos_rapor_gonder: bool,
+    /// Eski sürümlerin alanları (gönderim türü, anahtar kolon, bekleme, mevcut
+    /// kayıtlara gönder). Okunur, kullanılmaz, yazılmaz: artık her mail o an
+    /// koşula uyan kayıtların tamamını gönderir.
+    #[serde(skip_serializing)]
+    pub gonderim: String,
+    #[serde(skip_serializing)]
+    pub anahtar_kolon: String,
+    #[serde(skip_serializing)]
+    pub bekleme_sn: u64,
+    #[serde(skip_serializing)]
+    pub mevcutlara_gonder: bool,
     /// Liste maillerinde gövdede gösterilen kayıt sayısı. Daha fazla kayıt
     /// varsa tamamı Excel ve PDF eki olarak gönderilir.
     pub onizleme_sayisi: u32,
@@ -337,14 +383,14 @@ impl Default for Kural {
             sema: "public".into(),
             tablo: String::new(),
             sorgu: String::new(),
-            anahtar_kolon: String::new(),
             kosullar: Vec::new(),
-            gonderim: GonderimTuru::YeniKayitlar,
-            bekleme_sn: 0,
-            mevcutlara_gonder: false,
             rapor_gunleri: vec![1, 2, 3, 4, 5],
             rapor_saati: "08:00".into(),
             bos_rapor_gonder: false,
+            gonderim: String::new(),
+            anahtar_kolon: String::new(),
+            bekleme_sn: 0,
+            mevcutlara_gonder: false,
             onizleme_sayisi: 20,
             alici_kolon: String::new(),
             sabit_alicilar: String::new(),
@@ -409,28 +455,53 @@ pub fn saat_coz(s: &str) -> Option<(u8, u8)> {
     (h < 24 && m < 60).then_some((h, m))
 }
 
+/// Tanım imzasının sürüm öneki. Bu önekle başlamayan kayıtlı imza eski
+/// sürümden kalmadır: güncellemede mail gönderilmeden yenisiyle değiştirilir.
+pub const IMZA_ONEKI: &str = "v2\u{1e}";
+
+const GUN_ADLARI: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+
 impl Kural {
-    /// Hangi kayıtların seçildiğini belirleyen kısım. Bu değişirse kural
-    /// yeniden başlatılır ve o an koşulu sağlayan kayıtlar atlanır
-    /// (koşul değiştirince mevcut kayıtlara toplu mail gitmesin diye).
-    pub fn secim_imzasi(&self) -> String {
+    /// Değişince mailin hemen gönderildiği kısım: veri kaynağı, koşullar,
+    /// gönderim zamanı ve alıcılar. Konu, mesaj ve maildeki kolonlar dahil değil.
+    /// Kalan süre koşulunda hesaplanan tarih değil sayı ve birim imzalanır.
+    pub fn tanim_imzasi(&self) -> String {
         let kosullar: Vec<String> = self
             .kosullar
             .iter()
-            .map(|k| format!("{}\u{1f}{:?}\u{1f}{}", k.kolon, k.islem, k.deger))
+            .map(|k| {
+                let birim = if k.islem == Islem::KalanSure { format!("{:?}", k.birim.unwrap_or_default()) } else { String::new() };
+                format!("{}\u{1f}{:?}\u{1f}{}\u{1f}{birim}", k.kolon, k.islem, k.deger)
+            })
             .collect();
         let kaynak = match self.kaynak {
             KaynakTuru::Tablo => format!("tablo\u{1f}{}\u{1f}{}", self.sema, self.tablo),
             KaynakTuru::Sorgu => format!("sorgu\u{1f}{}", self.sorgu.split_whitespace().collect::<Vec<_>>().join(" ")),
         };
-        let tur = match self.gonderim {
-            GonderimTuru::Rapor => format!("rapor\u{1f}{:?}\u{1f}{}", self.rapor_gunleri, self.rapor_saati.trim()),
-            t => format!("{t:?}\u{1f}{}", self.anahtar_kolon),
+        let zaman = format!("{:?}\u{1f}{}\u{1f}{}", self.rapor_gunleri, self.rapor_saati.trim(), self.bos_rapor_gonder);
+        let adres = |m: &str| adresleri_bol(m).iter().map(|a| a.to_lowercase()).collect::<Vec<_>>().join(",");
+        let alicilar = format!("{}\u{1f}{}", adres(&self.sabit_alicilar), adres(&self.bilgi_alicilar));
+        format!("{IMZA_ONEKI}{kaynak}\u{1e}{}\u{1e}{zaman}\u{1e}{alicilar}", kosullar.join("\u{1d}"))
+    }
+
+    /// "Her gün 08:30", "Pzt, Sal, Çar 08:30" veya zamanlama yoksa açıklaması.
+    pub fn zamanlama_ozeti(&self) -> String {
+        if self.rapor_gunleri.is_empty() {
+            return "zamanlanmış gönderim yok (yalnızca tanım değişince gönderilir)".into();
+        }
+        let gunler = if self.rapor_gunleri.len() == 7 {
+            "her gün".to_string()
+        } else if self.rapor_gunleri == [1, 2, 3, 4, 5] {
+            "hafta içi her gün".to_string()
+        } else {
+            self.rapor_gunleri
+                .iter()
+                .filter_map(|g| GUN_ADLARI.get(usize::from(*g).wrapping_sub(1)))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
         };
-        // Seçenek açılınca kural yeniden başlar ve atlanmış kayıtlar da kuyruğa girer.
-        // Kapalıyken imzaya eklenmez: mevcut kuralların imzası değişmez.
-        let mevcut = if self.mevcutlara_gonder && self.gonderim != GonderimTuru::Rapor { "\u{1e}mevcut" } else { "" };
-        format!("{kaynak}\u{1e}{tur}\u{1e}{}{mevcut}", kosullar.join("\u{1d}"))
+        format!("{gunler} {}", self.rapor_saati.trim())
     }
 }
 
@@ -561,7 +632,7 @@ buton_linki = ""
 "#;
         let y = Yapilandirma::metinden(eski).expect("eski ayar okunmalı");
         let k = &y.kurallar[0];
-        assert_eq!((k.kaynak, k.gonderim), (KaynakTuru::Tablo, GonderimTuru::YeniKayitlar));
+        assert_eq!(k.kaynak, KaynakTuru::Tablo);
         assert_eq!(k.kosullar.len(), 1);
         assert_eq!(y.smtp.azami_mail_mb, 20);
         assert!(!y.smtp.kimlik_dogrulama && y.smtp.sertifika_dogrula);
@@ -577,13 +648,12 @@ buton_linki = ""
         y.kurum.uygulama_adi = "Örnek Uygulama".into();
         let mut k = Kural { ad: "Başvuru onayı".into(), aktif: true, tablo: "Başvuru Tablosu".into(), ..Kural::default() };
         k.anahtar_kolon = "id".into();
-        k.kosullar.push(Kosul { kolon: "durum".into(), islem: Islem::Esit, deger: "' OR 1=1 --".into() });
-        k.kosullar.push(Kosul { kolon: "silindi".into(), islem: Islem::Bos, deger: String::new() });
-        k.bekleme_sn = 30;
+        k.kosullar.push(Kosul { kolon: "durum".into(), islem: Islem::Esit, deger: "' OR 1=1 --".into(), birim: None });
+        k.kosullar.push(Kosul { kolon: "silindi".into(), islem: Islem::Bos, deger: String::new(), birim: None });
+        k.kosullar.push(Kosul { kolon: "bitis".into(), islem: Islem::KalanSure, deger: "1".into(), birim: Some(SureBirimi::Ay) });
         k.govde = "Sayın {{ad}},\n\nBaşvurunuz onaylandı.\nİyi günler".into();
         k.mail_kolonlari.push(MailKolonu { kolon: "id".into(), baslik: "Başvuru No".into() });
         k.mail_kolonlari.push(MailKolonu { kolon: "tarih".into(), baslik: String::new() });
-        k.gonderim = GonderimTuru::Rapor;
         k.kaynak = KaynakTuru::Sorgu;
         k.sorgu = "SELECT a.id, b.adi AS il\nFROM a LEFT JOIN b ON b.id = a.il_id -- yorum\nWHERE a.x = 'y;z'".into();
         y.kurallar.push(k);
@@ -595,13 +665,89 @@ buton_linki = ""
         let geri = Yapilandirma::metinden(&metin).unwrap();
         assert_eq!(toml::to_string(&geri).unwrap(), toml::to_string(&y).unwrap());
         assert_eq!(geri.veritabani.sifre, y.veritabani.sifre);
-        assert_eq!(geri.kurallar[0].kosullar.len(), 2);
+        assert_eq!(geri.kurallar[0].kosullar, y.kurallar[0].kosullar);
+        assert_eq!(metin.matches("birim").count(), 1, "birim yalnızca kalan süre koşulunda yazılır");
         assert_eq!(geri.kurallar[0].sorgu, y.kurallar[0].sorgu);
         assert_eq!(geri.kurallar[0].mail_kolonlari, y.kurallar[0].mail_kolonlari);
         assert!(!metin.contains("bilgi_kutusu"));
         assert!(metin.contains("kimlik_dogrulama"));
         // BOM'lu dosya da okunur.
         assert!(Yapilandirma::metinden(&format!("\u{feff}{metin}")).is_ok());
+    }
+
+    /// Tek gönderim türünden önceki ayar (yeni kayıtlar / rapor türü, anahtar
+    /// kolon, bekleme, mevcut kayıtlara gönder) okunur; bu alanlar yazılmaz.
+    #[test]
+    fn gonderim_turlu_ayar_okunur() {
+        let eski = r#"
+[[kural]]
+id = "r1"
+ad = "Yeni kayıtlar"
+aktif = true
+kaynak = "tablo"
+sema = "public"
+tablo = "yapi_ruhsat"
+anahtar_kolon = "objectid"
+kosul = [{ kolon = "yr_bitis_trh", islem = "kucuk", deger = "2027-06-11" }]
+gonderim = "yeni_kayitlar"
+bekleme_sn = 0
+mevcutlara_gonder = true
+rapor_gunleri = [1, 2, 3, 4, 5]
+rapor_saati = "08:00"
+bos_rapor_gonder = false
+onizleme_sayisi = 20
+sabit_alicilar = "a@b.c"
+
+[[kural]]
+id = "r2"
+ad = "Rapor"
+gonderim = "rapor"
+rapor_gunleri = [1, 3]
+rapor_saati = "09:15"
+"#;
+        let y = Yapilandirma::metinden(eski).expect("eski gönderim türlü ayar okunmalı");
+        assert_eq!(y.kurallar.len(), 2);
+        assert_eq!(y.kurallar[0].zamanlama_ozeti(), "hafta içi her gün 08:00");
+        assert_eq!(y.kurallar[1].zamanlama_ozeti(), "Pzt, Çar 09:15");
+        let metin = y.metne_cevir().unwrap();
+        for alan in ["anahtar_kolon", "gonderim", "bekleme_sn", "mevcutlara_gonder"] {
+            assert!(!metin.contains(alan), "{alan} yazılmamalı");
+        }
+        assert!(Yapilandirma::metinden(&metin).is_ok());
+    }
+
+    #[test]
+    fn tanim_imzasi() {
+        let k = Kural {
+            tablo: "t".into(),
+            sabit_alicilar: "A@b.c, x@y.z".into(),
+            kosullar: vec![Kosul { kolon: "bitis".into(), islem: Islem::KalanSure, deger: "30".into(), birim: Some(SureBirimi::Gun) }],
+            ..Kural::default()
+        };
+        let imza = k.tanim_imzasi();
+        assert!(imza.starts_with(IMZA_ONEKI));
+        let ayni = |f: &dyn Fn(&mut Kural)| {
+            let mut x = k.clone();
+            f(&mut x);
+            x.tanim_imzasi() == imza
+        };
+        // Gönderimi tetiklemeyenler
+        assert!(ayni(&|x| x.konu = "yeni konu".into()));
+        assert!(ayni(&|x| x.govde = "yeni mesaj".into()));
+        assert!(ayni(&|x| x.ad = "yeni ad".into()));
+        assert!(ayni(&|x| x.mail_kolonlari.push(MailKolonu { kolon: "a".into(), baslik: String::new() })));
+        assert!(ayni(&|x| x.sabit_alicilar = "a@b.c;  x@y.z".into()), "yalnızca yazım farkı");
+        // Tetikleyenler
+        assert!(!ayni(&|x| x.sabit_alicilar = "a@b.c".into()));
+        assert!(!ayni(&|x| x.bilgi_alicilar = "c@d.e".into()));
+        assert!(!ayni(&|x| x.tablo = "t2".into()));
+        assert!(!ayni(&|x| x.kosullar[0].deger = "31".into()));
+        assert!(!ayni(&|x| x.kosullar[0].birim = Some(SureBirimi::Ay)));
+        assert!(!ayni(&|x| x.rapor_saati = "09:00".into()));
+        assert!(!ayni(&|x| x.rapor_gunleri = vec![1]));
+        assert!(!ayni(&|x| x.bos_rapor_gonder = true));
+        assert_eq!(k.kosullar[0].aciklama(), "bitis bugünden itibaren 30 gün içinde");
+        assert_eq!(Kural { rapor_gunleri: vec![], ..Kural::default() }.zamanlama_ozeti(), "zamanlanmış gönderim yok (yalnızca tanım değişince gönderilir)");
     }
 
     #[test]
@@ -639,10 +785,9 @@ Serbest metin"""
             ]
         );
         assert_eq!(k.govde, "Merhaba\n\nDurum: {{durum}} ({{kod}})\nSerbest metin");
-        assert_eq!(k.gonderim, GonderimTuru::YeniKayitlar);
         let eski_tur = Yapilandirma::metinden("[[kural]]\nid = \"a\"\ngonderim = \"her_kayit\"\nalici_kolon = \"e\"\n").unwrap();
-        assert_eq!(eski_tur.kurallar[0].gonderim, GonderimTuru::YeniKayitlar, "eski kayıt başına mail liste mailine çevrilmeli");
-        assert!(!eski_tur.metne_cevir().unwrap().contains("alici_kolon"), "eski alanlar yazılmamalı");
+        let metin = eski_tur.metne_cevir().unwrap();
+        assert!(!metin.contains("alici_kolon") && !metin.contains("gonderim"), "eski alanlar yazılmamalı");
         let relay = Yapilandirma::metinden("[smtp]\nsunucu = \"r\"\n").unwrap();
         assert!(!relay.smtp.kimlik_dogrulama);
         let acik = Yapilandirma::metinden("[smtp]\nkimlik_dogrulama = false\nkullanici_adi = \"u\"\n").unwrap();
