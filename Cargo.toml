@@ -1,0 +1,42 @@
+[package]
+name = "mailsender"
+version = "1.0.0"
+edition = "2024"
+description = "Veritabanı tablolarındaki koşula bağlı e-posta gönderen Windows servisi ve yapılandırma arayüzü"
+
+[[bin]]
+name = "MailSender"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+base64 = "0.22"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "pool", "hostname", "tokio1", "tokio1-native-tls"] }
+native-tls = "0.2"
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "advanced", "svg", "image"] }
+rfd = "0.18"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "sync"] }
+tokio-postgres = "0.7.19"
+rust_xlsxwriter = "0.105"
+krilla = "0.8"
+ttf-parser = "0.25"
+time = { version = "0.3", features = ["macros", "local-offset", "formatting"] }
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["fmt", "env-filter", "local-time"] }
+windows-service = "0.8.1"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+iced_test = "0.14"

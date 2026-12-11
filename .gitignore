@@ -1,0 +1,12 @@
+/target
+/dist
+/canli
+/ekran
+/config.toml
+/logs
+/veri
+*.db
+*.db-shm
+*.db-wal
+/logo.png
+/logo.jpg

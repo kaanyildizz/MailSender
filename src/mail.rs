@@ -1,0 +1,221 @@
+//! SMTP gönderimi.
+//!
+//! İki tür sunucu desteklenir:
+//! - İzinli relay: kimlik doğrulama yok; sunucu, IP adresine göre izin verir
+//!   (genellikle port 25, şifrelemesiz veya STARTTLS).
+//! - Kimlik doğrulamalı SMTP: kullanıcı adı ve şifre (AUTH PLAIN/LOGIN),
+//!   genellikle 587 STARTTLS veya 465 SSL/TLS.
+//!
+//! Kurum içi sunucularda kendinden imzalı sertifika olabilir; bunun için
+//! sertifika denetimi kapatılabilir.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use lettre::{
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
+    transport::smtp::{
+        authentication::{Credentials, Mechanism},
+        client::{Tls, TlsParameters},
+    },
+};
+
+use crate::{
+    sablon::{Icerik, LOGO_CID},
+    yapilandirma::{Guvenlik, Kurum, Smtp},
+};
+
+#[derive(Debug)]
+pub enum GonderimHatasi {
+    /// Bu mail için tekrar denemek işe yaramaz (geçersiz alıcı, 5xx ret vb.).
+    Kalici(String),
+    /// Sunucu bu mail için geçici ret verdi (4xx). Daha sonra tekrar denenir.
+    Gecici(String),
+    /// Sunucu düzeyinde sorun: ulaşılamadı, TLS, kimlik doğrulama, 421 vb.
+    /// Mailin kendisiyle ilgisi yok; deneme sayılmaz, kalan mailler de bekletilir.
+    Sunucu(String),
+}
+
+impl std::fmt::Display for GonderimHatasi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Kalici(m) => write!(f, "kalıcı hata: {m}"),
+            Self::Gecici(m) => write!(f, "geçici hata: {m}"),
+            Self::Sunucu(m) => write!(f, "SMTP sunucusu: {m}"),
+        }
+    }
+}
+
+/// lettre hatasını sınıflar ve kullanıcıya anlaşılır bir açıklama ekler.
+fn sinifla(e: lettre::transport::smtp::Error) -> GonderimHatasi {
+    let kod = e.status().map(|c| c.to_string().parse::<u16>().unwrap_or(0));
+    let mut metin = e.to_string();
+    // TLS hatası işletim sisteminin dilinde gelir (ör. Türkçe); türüne bakılır.
+    let tls_hatasi = e.is_tls() || {
+        let mut k: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(&e);
+        let mut var = false;
+        while let Some(x) = k {
+            if x.downcast_ref::<native_tls::Error>().is_some() {
+                var = true;
+                break;
+            }
+            k = x.source();
+        }
+        var
+    };
+    if metin.contains("No compatible authentication mechanism") {
+        metin = "Sunucu bu bağlantıda kimlik doğrulamayı kabul etmiyor. Güvenlik türünü STARTTLS veya SSL/TLS yapın \
+                 ya da sunucu izinli relay ise kimlik doğrulamayı kapatın."
+            .into();
+    } else if kod == Some(535) {
+        metin = format!("Kullanıcı adı veya şifre hatalı ({metin})");
+    } else if kod == Some(530) {
+        metin = format!("Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin ({metin})");
+    } else if tls_hatasi || metin.to_ascii_lowercase().contains("certificate") {
+        metin = format!(
+            "TLS/sertifika hatası. Kurum içi sunucuda kendinden imzalı sertifika varsa \
+             'Sertifikayı doğrula' seçeneğini kapatın ({metin})"
+        );
+    }
+    match kod {
+        // Bağlantı, oturum veya kimlik doğrulama düzeyindeki yanıtlar.
+        Some(421 | 454 | 530 | 534 | 535 | 538) => GonderimHatasi::Sunucu(metin),
+        _ if e.is_permanent() => GonderimHatasi::Kalici(metin),
+        _ if e.is_transient() => GonderimHatasi::Gecici(metin),
+        // Yanıt kodu yok: bağlanamadı, zaman aşımı, TLS, istemci hatası.
+        _ => GonderimHatasi::Sunucu(metin),
+    }
+}
+
+pub struct Logo {
+    veri: Vec<u8>,
+    tur: ContentType,
+}
+
+impl Logo {
+    pub fn veri(&self) -> &[u8] {
+        &self.veri
+    }
+
+    /// PDF'e gömülebilen tür: "png" veya "jpeg".
+    pub fn pdf_turu(&self) -> Option<&'static str> {
+        if self.tur == ContentType::parse("image/png").ok()? {
+            Some("png")
+        } else if self.tur == ContentType::parse("image/jpeg").ok()? {
+            Some("jpeg")
+        } else {
+            None
+        }
+    }
+}
+
+/// Kurum logosunu exe dizininden okur. Dosya yoksa veya türü desteklenmiyorsa None.
+pub fn logo_yukle(kurum: &Kurum) -> Option<Logo> {
+    let ad = kurum.logo_dosyasi.trim();
+    if ad.is_empty() {
+        return None;
+    }
+    let yol = crate::exe_dizini().ok()?.join(ad);
+    let uzanti = yol.extension()?.to_str()?.to_ascii_lowercase();
+    let tur = match uzanti.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        _ => return None,
+    };
+    match std::fs::read(&yol) {
+        Ok(veri) => Some(Logo { veri, tur: ContentType::parse(tur).ok()? }),
+        Err(e) => {
+            tracing::warn!("Logo okunamadı ({}): {e}", yol.display());
+            None
+        }
+    }
+}
+
+pub struct Gonderici {
+    tasiyici: AsyncSmtpTransport<Tokio1Executor>,
+    gonderen: Mailbox,
+}
+
+pub fn adres(s: &str) -> Result<Mailbox> {
+    s.trim().parse::<Mailbox>().map_err(|e| anyhow::anyhow!("Geçersiz e-posta adresi '{}': {e}", s.trim()))
+}
+
+impl Gonderici {
+    pub fn yeni(s: &Smtp) -> Result<Self> {
+        let sunucu = s.sunucu.trim();
+        if sunucu.is_empty() {
+            bail!("SMTP sunucusu girilmemiş");
+        }
+        let tls_param = || -> Result<TlsParameters> {
+            TlsParameters::builder(sunucu.to_string())
+                .dangerous_accept_invalid_certs(!s.sertifika_dogrula)
+                .dangerous_accept_invalid_hostnames(!s.sertifika_dogrula)
+                .build_native()
+                .context("TLS ayarı kurulamadı")
+        };
+        let tls = match s.guvenlik {
+            Guvenlik::Yok => Tls::None,
+            Guvenlik::Starttls => Tls::Required(tls_param()?),
+            Guvenlik::Tls => Tls::Wrapper(tls_param()?),
+        };
+        let mut kurucu = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(sunucu)
+            .port(s.port)
+            .tls(tls)
+            .timeout(Some(Duration::from_secs(30)));
+        if s.kimlik_dogrulama {
+            if s.kullanici_adi.trim().is_empty() {
+                bail!("Kimlik doğrulama açık ama kullanıcı adı girilmemiş");
+            }
+            kurucu = kurucu
+                .credentials(Credentials::new(s.kullanici_adi.trim().to_string(), s.sifre.clone()))
+                .authentication(vec![Mechanism::Plain, Mechanism::Login]);
+        }
+        let gonderen_adres = adres(&s.gonderen_adres).context("Gönderen adres")?;
+        let gonderen = Mailbox::new(
+            (!s.gonderen_ad.trim().is_empty()).then(|| s.gonderen_ad.trim().to_string()),
+            gonderen_adres.email,
+        );
+        Ok(Self { tasiyici: kurucu.build(), gonderen })
+    }
+
+    pub async fn gonder(
+        &self,
+        kime: &[Mailbox],
+        bilgi: &[Mailbox],
+        icerik: &Icerik,
+        logo: Option<&Logo>,
+    ) -> Result<(), GonderimHatasi> {
+        if kime.is_empty() && bilgi.is_empty() {
+            return Err(GonderimHatasi::Kalici("alıcı yok".into()));
+        }
+        let mut b = Message::builder().from(self.gonderen.clone()).subject(icerik.konu.clone());
+        for a in kime {
+            b = b.to(a.clone());
+        }
+        for a in bilgi {
+            b = b.cc(a.clone());
+        }
+        let html_kismi = match logo {
+            Some(l) => MultiPart::related()
+                .singlepart(SinglePart::html(icerik.html.clone()))
+                .singlepart(Attachment::new_inline(LOGO_CID.to_string()).body(l.veri.clone(), l.tur.clone())),
+            None => MultiPart::related().singlepart(SinglePart::html(icerik.html.clone())),
+        };
+        let govde = MultiPart::alternative().singlepart(SinglePart::plain(icerik.metin.clone())).multipart(html_kismi);
+        let govde = if icerik.ekler.is_empty() {
+            govde
+        } else {
+            let mut m = MultiPart::mixed().multipart(govde);
+            for ek in &icerik.ekler {
+                m = m.singlepart(
+                    Attachment::new(ek.ad.clone()).body(ek.veri.clone(), ContentType::parse(ek.tur).expect("geçerli tür")),
+                );
+            }
+            m
+        };
+        let mesaj = b.multipart(govde).map_err(|e| GonderimHatasi::Kalici(format!("mesaj oluşturulamadı: {e}")))?;
+        self.tasiyici.send(mesaj).await.map(|_| ()).map_err(sinifla)
+    }
+}
