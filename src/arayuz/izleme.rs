@@ -4,21 +4,21 @@ use iced::{
     Alignment::Center,
     Length::{Fill, FillPortion},
     Task,
-    widget::{checkbox, column, container, row, text},
+    widget::{column, container, row, text},
 };
 use windows_service::service::ServiceState;
 
 use super::{
-    Mesaj, Onay, Uygulama, Yukleme,
+    Mesaj, Onay, Uygulama,
     ayarlar::{AyarMesaji, Parcalar, eksik_seridi, iki_sutunlu, sayfa, servis_eksikleri},
     bilesen::{self, Oge, alan, kart},
     ikon,
     tema::{self, KALIN, Tur},
 };
-use crate::{kayit::GecmisSatiri, servis};
+use crate::servis;
 
-/// Loglarda en fazla bu kadar satır gösterilir.
-const GECMIS_AZAMI: u32 = 300;
+/// Loglar sayfasında gösterilen son log satırı sayısı.
+const SON_LOG_SAYISI: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServisIslemi {
@@ -48,59 +48,115 @@ impl ServisIslemi {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum GecmisFiltresi {
-    #[default]
-    Tumu,
-    Hatali,
-    Bekleyen,
-    Gonderilen,
+/// Servis log dosyasının bir satırı.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogSatiri {
+    /// "15:20:41" (bugün) veya "10.12.2026 15:20:41".
+    pub zaman: String,
+    pub seviye: Tur,
+    pub metin: String,
 }
 
-impl GecmisFiltresi {
-    const HEPSI: [(GecmisFiltresi, &'static str); 4] = [
-        (Self::Tumu, "Tümü"),
-        (Self::Hatali, "Gönderilemeyen / İptal"),
-        (Self::Bekleyen, "Bekleyen"),
-        (Self::Gonderilen, "Gönderilen"),
-    ];
-
-    fn uyar(self, durum: &str) -> bool {
-        match self {
-            Self::Tumu => true,
-            Self::Hatali => matches!(durum, "HATA" | "IPTAL"),
-            Self::Bekleyen => matches!(durum, "GONDERILECEK" | "GONDERIMDE"),
-            Self::Gonderilen => durum == "GONDERILDI",
+/// Log satırını ayrıştırır:
+/// `2026-12-11T15:20:41.6061094+03:00  INFO MailSender::motor: ileti`.
+fn log_satiri_coz(satir: &str, bugun: &str) -> Option<LogSatiri> {
+    let (zaman, kalan) = satir.split_once(' ')?;
+    let (tarih, saat) = zaman.split_once('T')?;
+    if tarih.len() != 10 || !tarih.as_bytes()[0].is_ascii_digit() {
+        return None;
+    }
+    let kalan = kalan.trim_start();
+    let (seviye, kalan) = kalan.split_once(' ')?;
+    let seviye = match seviye {
+        "ERROR" => Tur::Hata,
+        "WARN" => Tur::Uyari,
+        _ => Tur::Bilgi,
+    };
+    // "MailSender::motor: ileti" -> "ileti"
+    let kalan = kalan.trim_start();
+    let metin = match kalan.split_once(": ") {
+        Some((hedef, m)) if hedef.contains("::") || hedef.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => m,
+        _ => kalan,
+    };
+    let saat = saat.get(..8).unwrap_or(saat);
+    let zaman = if tarih == bugun {
+        saat.to_string()
+    } else {
+        let p: Vec<&str> = tarih.split('-').collect();
+        match p.as_slice() {
+            [y, m, d] => format!("{d}.{m}.{y} {saat}"),
+            _ => format!("{tarih} {saat}"),
         }
-    }
+    };
+    Some(LogSatiri { zaman, seviye, metin: metin.trim_end().to_string() })
 }
 
-/// Kayıt durumunun okunur adı ve rengi.
-fn durum_gorunumu(durum: &str) -> (Tur, &'static str) {
-    match durum {
-        "GONDERILDI" => (Tur::Basari, "Gönderildi"),
-        "GONDERILECEK" => (Tur::Bilgi, "Bekliyor"),
-        "GONDERIMDE" => (Tur::Bilgi, "Gönderiliyor"),
-        "HATA" => (Tur::Hata, "Gönderilemedi"),
-        "IPTAL" => (Tur::Uyari, "İptal"),
-        "ATLANDI" => (Tur::Notr, "Atlandı"),
-        _ => (Tur::Notr, "Bilinmiyor"),
+/// Bir log dosyasının son satırları (dosyanın sonundan en fazla 64 KB okunur).
+fn dosya_sonu(yol: &std::path::Path) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const OKUMA: u64 = 64 * 1024;
+    let Ok(mut f) = std::fs::File::open(yol) else { return Vec::new() };
+    let boy = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let bas = boy.saturating_sub(OKUMA);
+    if f.seek(SeekFrom::Start(bas)).is_err() {
+        return Vec::new();
     }
+    let mut v = Vec::new();
+    let _ = f.read_to_end(&mut v);
+    let metin = String::from_utf8_lossy(&v);
+    let mut satirlar: Vec<String> = metin.lines().map(str::to_string).collect();
+    if bas > 0 && !satirlar.is_empty() {
+        satirlar.remove(0); // yarım kalan ilk satır
+    }
+    satirlar
 }
 
-/// "rapor:2026-12-11 08:30" -> "Rapor · 11.12.2026 08:30"; diğerleri kayıt anahtarı.
-fn anahtar_metni(a: &str) -> String {
-    match a.strip_prefix("rapor:") {
-        Some(z) => {
-            let (tarih, saat) = z.split_once(' ').unwrap_or((z, ""));
-            let p: Vec<&str> = tarih.split('-').collect();
-            match p.as_slice() {
-                [y, m, d] => format!("Rapor · {d}.{m}.{y} {saat}"),
-                _ => format!("Rapor · {z}"),
+/// Servis log dosyaları (mailsender.YYYY-MM-DD.log), en yenisi önce.
+pub fn log_dosyalari() -> Vec<std::path::PathBuf> {
+    let Ok(dizin) = crate::exe_dizini().map(|d| d.join("logs")) else { return Vec::new() };
+    let mut v: Vec<std::path::PathBuf> = std::fs::read_dir(&dizin)
+        .map(|it| {
+            it.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mailsender.") && n.ends_with(".log")))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v.reverse();
+    v
+}
+
+/// Servis loglarının son `n` satırı, en yenisi önce.
+pub fn son_loglar(n: usize) -> Vec<LogSatiri> {
+    let bugun = {
+        let t = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+        let f = time::macros::format_description!("[year]-[month]-[day]");
+        t.format(&f).unwrap_or_default()
+    };
+    let mut sonuc: Vec<LogSatiri> = Vec::new();
+    for dosya in log_dosyalari().into_iter().take(2) {
+        // Zaman damgasız satırlar (çok satırlı iletiler) bir önceki satıra eklenir.
+        let mut satirlar: Vec<LogSatiri> = Vec::new();
+        for s in dosya_sonu(&dosya) {
+            match log_satiri_coz(&s, &bugun) {
+                Some(l) => satirlar.push(l),
+                None => {
+                    if let Some(son) = satirlar.last_mut()
+                        && !s.trim().is_empty()
+                    {
+                        son.metin.push(' ');
+                        son.metin.push_str(s.trim());
+                    }
+                }
             }
         }
-        None => format!("Kayıt: {a}"),
+        sonuc.extend(satirlar.into_iter().rev().take(n - sonuc.len()));
+        if sonuc.len() >= n {
+            break;
+        }
     }
+    sonuc
 }
 
 fn zaman_metni(unix: i64) -> String {
@@ -164,32 +220,22 @@ impl Uygulama {
         }
     }
 
-    pub(super) fn gecmisi_yukle(&mut self) -> Task<Mesaj> {
-        if matches!(self.gecmis, Some(Yukleme::Yukleniyor)) {
-            return Task::none();
+    /// Loglar sayfası: son log satırları ve gönderilemeyen kayıtlar.
+    pub(super) fn loglari_yenile(&mut self) {
+        self.son_loglar = son_loglar(SON_LOG_SAYISI);
+        if let Ok(Some(k)) = crate::kayit::Kayit::varsa_ac()
+            && let Ok(g) = k.gonderilemeyenler()
+        {
+            self.gonderilemeyen = g;
         }
-        self.gecmis = Some(Yukleme::Yukleniyor);
-        let atlanan = self.gecmis_atlanan;
-        Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || match crate::kayit::Kayit::varsa_ac() {
-                    Ok(Some(k)) => k.gecmis(GECMIS_AZAMI, atlanan).map_err(|e| format!("{e:#}")),
-                    Ok(None) => Ok(vec![]),
-                    Err(e) => Err(format!("{e:#}")),
-                })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()))
-            },
-            Mesaj::GecmisGeldi,
-        )
     }
 
-    pub(super) fn tekrar_gonder(&mut self, id: i64) -> Task<Mesaj> {
+    pub(super) fn tekrar_gonder(&mut self, kural_id: String) -> Task<Mesaj> {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || match crate::kayit::Kayit::varsa_ac() {
-                    Ok(Some(k)) => k.tekrar_kuyruga(id).map_err(|e| format!("{e:#}")),
-                    Ok(None) => Ok(false),
+                    Ok(Some(k)) => k.gonderilemeyenleri_tekrarla(&kural_id).map_err(|e| format!("{e:#}")),
+                    Ok(None) => Ok(0),
                     Err(e) => Err(format!("{e:#}")),
                 })
                 .await
@@ -320,62 +366,49 @@ impl Uygulama {
     }
 
     pub(super) fn gecmis_sayfasi(&self) -> Oge<'_, Mesaj> {
-        let mut filtreler = row![].spacing(6).align_y(Center);
-        for (f, ad) in GecmisFiltresi::HEPSI {
-            filtreler = filtreler.push(bilesen::cip(ad, f == self.gecmis_filtre, Mesaj::GecmisFiltre(f)));
+        let mut liste = column![].spacing(0);
+        if self.son_loglar.is_empty() {
+            liste = liste.push(
+                container(bilesen::aciklama("Henüz log yok. Servis kurulup çalıştığında burada son kayıtlar görünür.")).padding([10, 16]),
+            );
         }
-        let arac = row![
-            filtreler,
-            bilesen::yatay_bosluk(),
-            checkbox(self.gecmis_atlanan)
-                .label("Atlananları da göster")
-                .size(16)
-                .text_size(13)
-                .on_toggle(Mesaj::GecmisAtlanan)
-                .style(tema::onay_kutusu),
-            bilesen::soru("Atlanan: mail ilk açıldığında zaten var olan kayıtlar. Bunlara mail gönderilmez, sadece tekrar gönderilmemeleri için not edilir."),
-            bilesen::ikincil_dugme("Log dosyaları", None, Some(Mesaj::LogKlasoruAc)),
-            bilesen::ikincil_dugme(
-                "Yenile",
-                None,
-                (!matches!(self.gecmis, Some(Yukleme::Yukleniyor))).then_some(Mesaj::GecmisYenile)
-            ),
-        ]
-        .spacing(10)
-        .align_y(Center);
-
-        let icerik: Oge<'_, Mesaj> = match &self.gecmis {
-            None | Some(Yukleme::Yukleniyor) => bilesen::aciklama("Yükleniyor…"),
-            Some(Yukleme::Hata(e)) => bilesen::serit(Tur::Hata, format!("Loglar okunamadı: {e}")),
-            Some(Yukleme::Hazir(v)) => {
-                let secili: Vec<&GecmisSatiri> = v.iter().filter(|s| self.gecmis_filtre.uyar(&s.durum)).collect();
-                if secili.is_empty() {
-                    container(
-                        column![
-                            bilesen::ikon(ikon::GECMIS, 36.0, tema::CIZGI_KOYU),
-                            text(if v.is_empty() { "Henüz gönderim yok" } else { "Bu filtreye uyan kayıt yok" }).size(15).font(KALIN).color(tema::METIN),
-                            bilesen::aciklama("Servis mail gönderdikçe burada listelenir."),
-                        ]
-                        .spacing(8)
-                        .align_x(Center),
-                    )
-                    .padding(40)
-                    .center_x(Fill)
-                    .into()
-                } else {
-                    let mut liste = column![baslik_satiri()].spacing(0);
-                    for s in &secili {
-                        liste = liste.push(gecmis_satiri(s));
-                    }
-                    let mut c = column![container(liste).style(tema::kart).width(Fill)].spacing(8);
-                    if v.len() as u32 >= GECMIS_AZAMI {
-                        c = c.push(bilesen::aciklama(format!("Son {GECMIS_AZAMI} kayıt gösteriliyor.")));
-                    }
-                    c.into()
-                }
+        for (i, l) in self.son_loglar.iter().enumerate() {
+            if i > 0 {
+                liste = liste.push(bilesen::ayrac());
             }
-        };
-        sayfa(column![self.mail_durumu_karti(), arac, icerik].spacing(16))
+            let ad = match l.seviye {
+                Tur::Hata => "Hata",
+                Tur::Uyari => "Uyarı",
+                _ => "Bilgi",
+            };
+            let renk = match l.seviye {
+                Tur::Hata => tema::HATA_KOYU,
+                _ => tema::METIN,
+            };
+            liste = liste.push(
+                container(
+                    row![
+                        container(text(l.zaman.as_str()).size(12).font(tema::MONO).color(tema::IKINCIL)).width(150),
+                        container(bilesen::rozet(l.seviye, ad)).width(70),
+                        text(l.metin.as_str()).size(13).color(renk).width(Fill),
+                    ]
+                    .spacing(12),
+                )
+                .padding([9, 16]),
+            );
+        }
+        let dugmeler = row![
+            bilesen::ikincil_dugme("Log dosyasını aç", None, Some(Mesaj::LogDosyasiAc)),
+            bilesen::ikincil_dugme("Log klasörü", Some(ikon::KLASOR), Some(Mesaj::LogKlasoruAc)),
+        ]
+        .spacing(10);
+        let son = kart(
+            "Son loglar",
+            Some("Servisin log dosyasındaki son 5 satır; birkaç saniyede bir yenilenir. Ayar değişiklikleri, kontroller, gönderilen mailler ve hataların tamamı logs klasöründeki günlük dosyalardadır (30 gün saklanır)."),
+            None,
+            column![container(liste).style(tema::kart).width(Fill), dugmeler].spacing(12),
+        );
+        sayfa(column![self.mail_durumu_karti(), son].spacing(16))
     }
 
     /// Kaydedilmiş her mail için servisin son kontrolü ve koşula uyan kayıt sayısı.
@@ -420,6 +453,14 @@ impl Uygulama {
                 };
                 c = c.push(text(a).size(12).color(renk));
             }
+            if let Some((n, neden)) = self.gonderilemeyen.get(&k.id) {
+                let mut m = format!("{n} kayıt gönderilemedi. Neden: {}", neden.trim());
+                if let Some(o) = ne_yapmali(neden) {
+                    m.push_str(&format!("\nNe yapmalı: {o}"));
+                }
+                c = c.push(bilesen::serit(Tur::Hata, m));
+                c = c.push(bilesen::metin_dugme("Tekrar gönder", Some(ikon::GONDER), Some(Mesaj::TekrarGonder(k.id.clone()))));
+            }
             if i > 0 {
                 liste = liste.push(bilesen::ayrac());
             }
@@ -430,7 +471,7 @@ impl Uygulama {
         }
         kart(
             "Mail durumu",
-            Some("Servisin her mail için son kontrolü. Koşula uyan kayıt yoksa veya mail hazırlanamıyorsa burada görünür."),
+            Some("Servisin her mail için son kontrolü (birkaç saniyede bir yenilenir). Koşula uyan kayıt yoksa, mail hazırlanamıyorsa veya gönderilemediyse burada görünür."),
             None,
             liste,
         )
@@ -444,64 +485,6 @@ fn ayar_girdi<'a>(yer_tutucu: &'a str, deger: &str, mesaj: impl Fn(String) -> Ay
         .size(14)
         .style(tema::girdi)
         .into()
-}
-
-fn baslik_satiri<'a>() -> Oge<'a, Mesaj> {
-    let b = |s: &'a str| text(s).size(12).font(KALIN).color(tema::SOLUK);
-    container(
-        row![
-            container(b("Zaman")).width(120),
-            container(b("Mail")).width(FillPortion(3)),
-            container(b("Alıcılar")).width(FillPortion(3)),
-            container(b("Durum")).width(150),
-        ]
-        .spacing(14),
-    )
-    .padding([10, 16])
-    .into()
-}
-
-fn gecmis_satiri<'a>(s: &'a GecmisSatiri) -> Oge<'a, Mesaj> {
-    let (tur, ad) = durum_gorunumu(&s.durum);
-    let mut durum = column![bilesen::rozet(tur, ad)].spacing(4);
-    if s.deneme > 1 && s.durum != "ATLANDI" {
-        durum = durum.push(bilesen::aciklama(format!("{} deneme", s.deneme)));
-    }
-    if matches!(s.durum.as_str(), "HATA" | "IPTAL") {
-        durum = durum.push(bilesen::metin_dugme("Tekrar gönder", None, Some(Mesaj::TekrarGonder(s.id))));
-    }
-    let mut c = column![
-        row![
-            container(text(zaman_metni(s.zaman)).size(13).color(tema::IKINCIL)).width(120),
-            column![
-                text(s.kural_adi.as_str()).size(13).font(KALIN).color(tema::METIN),
-                bilesen::aciklama(anahtar_metni(&s.satir_anahtari)),
-            ]
-            .spacing(2)
-            .width(FillPortion(3)),
-            container(text(s.alicilar.replace(',', ", ")).size(13).color(tema::IKINCIL)).width(FillPortion(3)),
-            container(durum).width(150),
-        ]
-        .spacing(14),
-    ]
-    .spacing(6);
-    if !s.son_hata.trim().is_empty() && s.durum != "GONDERILDI" {
-        let neden = if s.durum == "ATLANDI" { s.son_hata.clone() } else { format!("Neden: {}", s.son_hata.trim()) };
-        let alt: Oge<'a, Mesaj> = match (s.durum.as_str(), ne_yapmali(&s.son_hata)) {
-            ("HATA" | "IPTAL", oneri) => {
-                let tur = if s.durum == "HATA" { Tur::Hata } else { Tur::Uyari };
-                let metin = match oneri {
-                    Some(o) => format!("{neden}\nNe yapmalı: {o}"),
-                    None => neden,
-                };
-                bilesen::serit(tur, metin)
-            }
-            ("GONDERILECEK", Some(o)) => text(format!("{neden}\nNe yapmalı: {o}")).size(12).color(tema::IKINCIL).into(),
-            _ => text(neden).size(12).color(tema::SOLUK).into(),
-        };
-        c = c.push(container(alt).padding(bilesen::ic_bosluk(0.0, 0.0, 0.0, 134.0)));
-    }
-    column![bilesen::ayrac(), container(c).padding([10, 16])].into()
 }
 
 /// Bilinen nedenler için kullanıcıya ne yapması gerektiğini söyler.
@@ -550,13 +533,16 @@ mod testler {
     use super::*;
 
     #[test]
-    fn gecmis_yardimcilari() {
-        assert_eq!(anahtar_metni("rapor:2026-12-11 08:30"), "Rapor · 11.12.2026 08:30");
-        assert_eq!(anahtar_metni("4512"), "Kayıt: 4512");
-        assert!(GecmisFiltresi::Hatali.uyar("IPTAL"));
-        assert!(!GecmisFiltresi::Hatali.uyar("GONDERILDI"));
-        assert!(GecmisFiltresi::Bekleyen.uyar("GONDERIMDE"));
-        assert_eq!(durum_gorunumu("HATA").1, "Gönderilemedi");
+    fn log_satiri() {
+        let l = log_satiri_coz("2026-12-11T15:20:41.6061094+03:00  INFO MailSender::motor: Mail 'A': koşula uyan kayıt sayısı 7", "2026-12-11").unwrap();
+        assert_eq!(l, LogSatiri { zaman: "15:20:41".into(), seviye: Tur::Bilgi, metin: "Mail 'A': koşula uyan kayıt sayısı 7".into() });
+        let l = log_satiri_coz("2026-12-10T08:30:00.1+03:00 ERROR MailSender::motor: Mail 'B': x: y", "2026-12-11").unwrap();
+        assert_eq!((l.zaman.as_str(), l.seviye, l.metin.as_str()), ("10.12.2026 08:30:00", Tur::Hata, "Mail 'B': x: y"));
+        assert!(log_satiri_coz("   devam eden satır", "2026-12-11").is_none());
+    }
+
+    #[test]
+    fn ne_yapmali_onerileri() {
         assert!(ne_yapmali("Koşula uyan kayıt yok; rapor gönderilmedi").unwrap().contains("Eşleşen kayıtları say"));
         assert!(ne_yapmali("kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57)").unwrap().contains("Kullanıcı adı ve şifre"));
         assert!(ne_yapmali("bambaşka bir şey").is_none());

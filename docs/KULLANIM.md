@@ -23,7 +23,7 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
    - **Zamanlanmış rapor**: seçtiğiniz gün ve saatte, koşulu o an sağlayan **tüm** kayıtların listesi gider. **Koşula uyan kayıt yoksa da gönder** işaretliyse boş rapor da gönderilir.
 5. **Alıcılar**:
    - **Kime** ve **Bilgi (CC)**: mailin gideceği adresler, virgülle ayrılır.
-   - Geçersiz adresler atlanır ve Loglar sayfasında belirtilir.
+   - Geçersiz adresler atlanır ve log dosyasında belirtilir.
 6. **Mail içeriği**:
    - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir. Bunları elle yazabilir veya mesajın altındaki **Ekle:** düğmeleriyle ekleyebilirsiniz. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
    - Mesajda boş satır yeni paragraf başlatır. **Kayıt tablosu mesajın altına gelir.** Örnek mesaj:
@@ -46,8 +46,10 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
 
 - Varsayılan olarak, "Yeni kayıtlar geldikçe" türünde bir mail ilk kez aktif olduğunda o an koşulu **zaten sağlayan kayıtlar listelenmez**. Bu kayıtlar "Atlandı" olarak not edilir. Mail yalnızca bundan sonra koşulu sağlayan kayıtları listeler.
 - Tablodaki mevcut kayıtlara da mail gitmesi isteniyorsa Gönderim bölümünde **Koşula şu an uyan kayıtlara da gönder** işaretlenir. Kaydedildiğinde koşulu şu an sağlayan ve daha önce listelenmemiş kayıtların (daha önce "Atlandı" olanlar dahil) tamamı ilk kontrolde tek bir mailde gönderilir. İşaretlemeden önce **Eşleşen kayıtları say** ile kaç kayıt olduğunu kontrol edin. Bu seçenek zamanlanmış raporda yoktur; rapor zaten o an koşula uyan tüm kayıtları listeler.
-- Bir mailin veri kaynağı, koşulları, gönderim türü, anahtar kolonu, rapor günü/saati veya bu seçenek değiştirilirse mail yeniden başlatılır: seçenek kapalıysa koşulu o an sağlayan kayıtlar atlanır, açıksa gönderilir.
-- **Bir kayıt, aynı mail tanımında en fazla bir kez listelenir** (rapor hariç). Kayıt koşuldan çıkıp yeniden girse de tekrar listelenmez.
+- Bir mailin veri kaynağı, koşulları, gönderim türü, anahtar kolonu, rapor günü/saati veya bu seçenek değiştirilirse mail yeniden başlatılır: seçenek kapalıysa koşulu o an sağlayan kayıtlar atlanır, açıksa daha önce gönderilmemiş olanlar gönderilir. Servis değişikliği **Kaydet**'ten birkaç saniye sonra algılar ve log dosyasına hangi mailde neyin değiştiğini, mailin yeniden başlatılıp başlatılmadığını ve koşula o an uyan kaç kaydın kuyruğa alındığını, atlandığını veya daha önce gönderildiği için tekrar gönderilmeyeceğini yazar.
+- Konu, mesaj, alıcılar veya maildeki kolonlar değişirse mail yeniden başlatılmaz; değişiklik bir sonraki mailde kullanılır.
+- **Bir kayıt, aynı mail tanımında en fazla bir kez gönderilir** (rapor hariç). Gönderilmiş kayıt koşuldan çıkıp yeniden girse de tekrar gönderilmez.
+- İstisna: hiç gönderilmeden "İptal" olan kayıt (gönderim anında koşulu sağlamıyordu) koşula yeniden uyarsa yeniden listelenir ve gönderilir. Böylece koşulu daraltıp sonra genişlettiğinizde, arada iptal olan kayıtlar kaybolmaz.
 - Daha önce "Her kayıt için ayrı mail" olarak kaydedilmiş mailler otomatik olarak "Yeni kayıtlar geldikçe" türüne çevrilir ve yeniden başlatılır; daha önce mail almış kayıtlar tekrar listelenmez.
 - Gönderimden hemen önce kayıtlar yeniden okunur. Artık koşulu sağlamayan kayıt listeden çıkarılır ("İptal").
 - Koşulu aynı anda en fazla **100.000** kayıt sağlayabilir. Daha fazlası varsa mail hazırlanmaz; Mailler sayfasında ve log'da hata görünür. Koşulu daraltın.
@@ -75,23 +77,31 @@ Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı
 
 ## 3. Takip ve sorun giderme
 
-- **Loglar** sayfasının üstündeki **Mail durumu** bölümü, servisin her mail için son kontrol zamanını ve o an koşula uyan kayıt sayısını gösterir. Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa ama mail gitmiyorsa, mail açıldığında var olan kayıtlar atlanmıştır (**Koşula şu an uyan kayıtlara da gönder** seçeneğine bakın).
-- **Loglar** sayfası son 300 gönderimi gösterir. Üstteki düğmelerle *Gönderilemeyen / İptal*, *Bekleyen* veya *Gönderilen* kayıtları süzebilirsiniz.
-- Gönderilemeyen ve iptal edilen her kaydın altında **Neden** (servisin gördüğü sorun, rapor için kaynak ve koşullar) ve **Ne yapmalı** yazar. **Log dosyaları** düğmesi `logs` klasörünü açar.
+Takibin asıl kaynağı **log dosyasıdır**. Ayar penceresindeki **Loglar** sayfası yalnızca anlık, basit bir özet gösterir.
 
-  | Durum | Anlamı |
-  |---|---|
-  | Bekliyor | Sırada. Geçici bir hatadan sonra bekliyorsa nedeni altında yazar. |
-  | Gönderiliyor | Şu an gönderiliyor. |
-  | Gönderildi | Gönderildi. |
-  | Gönderilemedi | Gönderilemedi; neden altında kırmızı yazar. |
-  | İptal | Gönderim anında kayıt koşulu artık sağlamıyordu. |
-  | Atlandı | Mail ilk açıldığında zaten koşulu sağlıyordu ("Atlananları da göster" ile görünür). |
+**Loglar sayfası** (birkaç saniyede bir kendiliğinden yenilenir):
 
-- **Tekrar gönder**: *Gönderilemedi* veya *İptal* durumundaki kaydı yeniden sıraya alır.
+- **Mail durumu**: her mail için servisin son kontrol zamanı ve o an koşula uyan kayıt sayısı. Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa ama mail gitmiyorsa, bu kayıtlar daha önce gönderilmiş veya mail açıldığında atlanmıştır (log dosyasında "başlatıldı" satırına ve **Koşula şu an uyan kayıtlara da gönder** seçeneğine bakın).
+- Bir mailin gönderilemeyen kayıtları varsa aynı bölümde kırmızı şeritte sayısı, **Neden** ve **Ne yapmalı** yazar. **Tekrar gönder** bu kayıtları yeniden sıraya alır; servis bir sonraki kontrolde tek mailde gönderir.
+- **Son loglar**: log dosyasının son 5 satırı. **Log dosyasını aç** bugünün log dosyasını Not Defteri'nde, **Log klasörü** `logs` klasörünü açar.
+
+**Log dosyası** (`logs\mailsender.YYYY-MM-DD.log`, her gün yeni dosya, 30 gün saklanır) servisin yaptığı her şeyi yazar:
+
+| Ne zaman | Logda yazan |
+|---|---|
+| Servis başlarken | Sürüm, mail tanımı sayısı ve her mailin özeti (kaynak, koşullar, tür, anahtar kolon, mevcut kayıtlara gönder, alıcı sayısı). |
+| Ayarları kaydedince | Hangi mailde neyin değiştiği (koşullar için önceki hali), mailin yeniden başlatılıp başlatılmayacağı ve güncel tanımı. Değişiklik yoksa "değişiklik yok". |
+| Mail (yeniden) başlatılınca | Koşulu o an sağlayan kayıt sayısı; kaçının kuyruğa alındığı, kaçının atlandığı, kaçının daha önce gönderildiği için tekrar gönderilmeyeceği. |
+| Koşula uyan kayıt sayısı değişince | Yeni ve önceki sayı (0 ise kaynak ve koşullar). |
+| Yeni kayıt koşula girince | Kuyruğa alınan kayıtların anahtarları (ilk 20). |
+| Mail gönderilince | Kayıt sayısı, alıcılar, konu, ek dosyalar ve boyutları, kayıt anahtarları (ilk 20). |
+| Gönderilemeyince | Hata, ne zaman tekrar deneneceği veya deneme hakkının bittiği. |
+| Her 10 dakikada | Her aktif mail için "izleniyor" satırı: kontrol sayısı, koşula uyan kayıt sayısı, yeni kayıt olup olmadığı. |
+
+Log dosyasında şifre, kayıtların değerleri ve mail metni yer almaz; yalnızca mail konusu, alıcılar ve kayıt anahtarları (ör. `objectid`) yazılır.
 - SMTP sunucusuna ulaşılamazsa mail 1, 2, 4… dakika sonra (en fazla 1 saat arayla) tekrar denenir. **En fazla deneme** sayısına ulaşınca *Gönderilemedi* olur.
 - Servis bir mailin gönderimi sırasında kapanırsa o kayıt *Gönderilemedi* olur ve kendiliğinden tekrar gönderilmez; böylece aynı mail iki kez gitmez. Mail ulaşmadıysa Loglar sayfasından tekrar gönderin.
-- Servisin ayrıntılı logu `logs\mailsender.*.log` dosyalarındadır. Loglarda şifre ve mail içeriği yer almaz. Ayar penceresindeki hatalar ekranda gösterilir.
+- Ayar penceresindeki hatalar ekranda gösterilir; servisin hataları log dosyasındadır.
 - `config.toml` başka bir sunucuya kopyalanırsa şifreler çözülemez. Şifreleri arayüzden yeniden girip kaydedin.
 - `config.toml` kilitli olduğu için Not Defteri'yle açmak isterseniz Not Defteri'ni yönetici olarak açın. Ayarları arayüzden değiştirmeniz önerilir.
 
@@ -106,6 +116,7 @@ Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı
 | Test maili: "relay access denied" / "550" | Relay bu bilgisayarın IP'sine veya gönderen adresine izin vermiyor. Mail yöneticisinden izin isteyin ya da kullanıcı adı ve şifre ile gönderin. |
 | Test maili: sertifika hatası | Kurum içi sunucu kendinden imzalı sertifika kullanıyor. E-posta sayfasında **Sertifika denetimi**'ni kapatın. |
 | Test maili başarılı ama mail gelmiyor | Gereksiz/spam klasörüne bakın. Mail yöneticisinden gönderen adresinin engellenmediğini kontrol etmesini isteyin. |
-| Mail aktif ama hiç mail gitmiyor | Loglar sayfasının üstündeki **Mail durumu**'na bakın. "koşula uyan 0 kayıt" yazıyorsa koşulu **Eşleşen kayıtları say** ile kontrol edin. Kayıt varsa, mail açıldığında var olan kayıtlar atlanmıştır; **Koşula şu an uyan kayıtlara da gönder** seçeneğini kullanın. |
+| Mail aktif ama hiç mail gitmiyor | Loglar sayfasının üstündeki **Mail durumu**'na bakın. "koşula uyan 0 kayıt" yazıyorsa koşulu **Eşleşen kayıtları say** ile kontrol edin. Kayıt varsa **Log dosyasını aç** ile son "başlatıldı" satırına bakın: kayıtlar atlandıysa **Koşula şu an uyan kayıtlara da gönder** seçeneğini kullanın; "daha önce listelendiği için tekrar gönderilmeyecek" yazıyorsa bu kayıtlar bu mailde zaten gönderilmiştir. |
+| Koşulu değiştirip kaydettim, bir şey olmadı | Log dosyasında kayıt saatinizden birkaç saniye sonra "Mail '…' değişti" satırı olmalı. "değişiklik yok" yazıyorsa servisin kullandığı koşul aynıdır. Satır hiç yoksa servis çalışmıyordur (Servis sayfası). |
 | Servis sayfasında servis durmuş görünüyor | **Başlat**'a basın. Yine duruyorsa `logs` klasöründeki son log dosyasına bakın. |
 | Ayarlar başka bilgisayara taşınınca şifreler çalışmıyor | Şifreler yalnızca kaydedildiği bilgisayarda çözülür. Yeni bilgisayarda şifreleri yeniden girip kaydedin. |

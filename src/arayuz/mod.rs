@@ -25,7 +25,7 @@ use iced::{
 };
 
 use crate::{
-    kayit::{GecmisSatiri, Kayit},
+    kayit::Kayit,
     servis,
     vt::{Kolon, TabloBilgisi},
     yapilandirma::Yapilandirma,
@@ -34,7 +34,7 @@ use bilesen::Oge;
 use tema::{KALIN, Tur};
 
 pub use ayarlar::AyarMesaji;
-pub use izleme::{GecmisFiltresi, ServisIslemi};
+pub use izleme::{LogSatiri, ServisIslemi};
 pub use kurallar::KuralMesaji;
 
 const PENCERE_IKONU: &[u8] = include_bytes!("../../varliklar/mailsender.png");
@@ -90,7 +90,7 @@ impl Sayfa {
             Sayfa::Eposta => "Maillerin gönderileceği SMTP sunucusu.",
             Sayfa::Kurum => "Maillerin üst ve alt bilgisinde görünen kurum bilgileri.",
             Sayfa::Servis => "Arka planda çalışan Windows servisi.",
-            Sayfa::Gecmis => "Gönderilen, gönderilemeyen ve iptal edilen mailler; gönderilemeyenlerin nedeni ve ne yapılması gerektiği.",
+            Sayfa::Gecmis => "Her mailin anlık durumu ve servisin son logları. Ayrıntılı kayıt logs klasöründeki günlük dosyalardadır.",
         }
     }
 
@@ -173,9 +173,10 @@ pub struct Uygulama {
     logo_onizleme: Option<(String, Option<image::Handle>)>,
     /// Süren servis işlemi (düğmeler bu sırada kapalı).
     servis_islemde: Option<ServisIslemi>,
-    gecmis: Option<Yukleme<Vec<GecmisSatiri>>>,
-    gecmis_filtre: GecmisFiltresi,
-    gecmis_atlanan: bool,
+    /// Loglar sayfası: servis log dosyasının son satırları (en yenisi önce).
+    son_loglar: Vec<LogSatiri>,
+    /// Kural -> (gönderilemeyen kayıt sayısı, son hata).
+    gonderilemeyen: HashMap<String, (i64, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,12 +205,9 @@ pub enum Mesaj {
     ServisIslemiBitti(ServisIslemi, Result<(), String>),
     KlasoruAc,
     LogKlasoruAc,
-    GecmisYenile,
-    GecmisGeldi(Result<Vec<GecmisSatiri>, String>),
-    GecmisFiltre(GecmisFiltresi),
-    GecmisAtlanan(bool),
-    TekrarGonder(i64),
-    TekrarGeldi(Result<bool, String>),
+    LogDosyasiAc,
+    TekrarGonder(String),
+    TekrarGeldi(Result<usize, String>),
 }
 
 impl Uygulama {
@@ -245,9 +243,8 @@ impl Uygulama {
             smtp_testi: None,
             logo_onizleme: None,
             servis_islemde: None,
-            gecmis: None,
-            gecmis_filtre: GecmisFiltresi::default(),
-            gecmis_atlanan: false,
+            son_loglar: Vec::new(),
+            gonderilemeyen: HashMap::new(),
         }
     }
 
@@ -334,7 +331,7 @@ impl Uygulama {
                     Sayfa::Kurallar => return self.tablolari_yukle(),
                     Sayfa::Kurum => self.logo_onizlemesini_yenile(),
                     Sayfa::Servis => self.durumlari_yenile(),
-                    Sayfa::Gecmis => return self.gecmisi_yukle(),
+                    Sayfa::Gecmis => self.loglari_yenile(),
                     _ => {}
                 }
             }
@@ -348,6 +345,9 @@ impl Uygulama {
                 }
                 if self.tik % 5 == 0 && self.servis_islemde.is_none() {
                     self.durumlari_yenile();
+                }
+                if self.tik % 3 == 0 && self.sayfa == Sayfa::Gecmis {
+                    self.loglari_yenile();
                 }
             }
             Mesaj::BildirimKapat => self.bildirim = None,
@@ -449,27 +449,24 @@ impl Uygulama {
                     self.bildir(Tur::Hata, format!("Klasör açılamadı: {e}"));
                 }
             }
-            Mesaj::GecmisYenile => return self.gecmisi_yukle(),
-            Mesaj::GecmisGeldi(r) => {
-                self.gecmis = Some(match r {
-                    Ok(v) => Yukleme::Hazir(v),
-                    Err(e) => Yukleme::Hata(e),
-                });
+            Mesaj::LogDosyasiAc => {
+                match izleme::log_dosyalari().first() {
+                    Some(f) => {
+                        if let Err(e) = std::process::Command::new("notepad.exe").arg(f).spawn() {
+                            self.bildir(Tur::Hata, format!("Log dosyası açılamadı: {e}"));
+                        }
+                    }
+                    None => self.bildir(Tur::Uyari, "Henüz log dosyası yok."),
+                }
             }
-            Mesaj::GecmisFiltre(f) => self.gecmis_filtre = f,
-            Mesaj::GecmisAtlanan(b) => {
-                self.gecmis_atlanan = b;
-                self.gecmis = None;
-                return self.gecmisi_yukle();
-            }
-            Mesaj::TekrarGonder(id) => return self.tekrar_gonder(id),
+            Mesaj::TekrarGonder(kural_id) => return self.tekrar_gonder(kural_id),
             Mesaj::TekrarGeldi(r) => {
                 match r {
-                    Ok(true) => self.bildir(Tur::Basari, "Tekrar kuyruğa alındı; servis bir sonraki kontrolde gönderir."),
-                    Ok(false) => self.bildir(Tur::Uyari, "Bu kayıt artık gönderilemedi durumunda değil."),
+                    Ok(n) if n > 0 => self.bildir(Tur::Basari, format!("{n} kayıt tekrar kuyruğa alındı; servis bir sonraki kontrolde tek mailde gönderir.")),
+                    Ok(_) => self.bildir(Tur::Uyari, "Gönderilemeyen kayıt kalmadı."),
                     Err(e) => self.bildir(Tur::Hata, format!("Kuyruğa alınamadı: {e}")),
                 }
-                return self.gecmisi_yukle();
+                self.loglari_yenile();
             }
         }
         Task::none()
@@ -769,26 +766,17 @@ mod goruntu {
             u.yap = u.kayitli.clone();
             u.servis = gercek;
 
-            let simdi = time::OffsetDateTime::now_utc().unix_timestamp();
-            let satir = |id: i64, dk: i64, kural: &str, anahtar: &str, alici: &str, durum: &str, deneme: u32, hata: &str| GecmisSatiri {
-                id,
-                zaman: simdi - dk * 60,
-                kural_adi: kural.into(),
-                satir_anahtari: anahtar.into(),
-                alicilar: alici.into(),
-                durum: durum.into(),
-                deneme,
-                son_hata: hata.into(),
-            };
-            u.gecmis = Some(Yukleme::Hazir(vec![
-                satir(6, 2, "Yeni başvurular", "1043", "basvuru@kurum.gov.tr", "GONDERILECEK", 0, ""),
-                satir(5, 14, "Yeni başvurular", "1042", "ali.veli@kurum.gov.tr,mudur@kurum.gov.tr", "HATA", 1, "kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57 Client not authenticated to send mail.)"),
-                satir(7, 20, "Yapı ruhsatı 6 aydan az kalanlar", "rapor:2026-12-10 17:21", "", "IPTAL", 0, "Koşula uyan kayıt yok; rapor gönderilmedi. Rapor saatinde veritabanında bu koşula uyan 0 kayıt bulundu. Kaynak: public.yapi_ruhsat; koşullar: bitis_tarihi küçüktür (<) '2027-06-10' VE durum eşittir (=) 'AKTIF'."),
-                satir(4, 75, "Tahsisi bitecek taşınmazlar raporu", "rapor:2026-12-10 08:30", "mudur@kurum.gov.tr", "GONDERILDI", 1, ""),
-                satir(3, 190, "Yeni başvurular", "1041", "basvuru@kurum.gov.tr", "IPTAL", 1, "Gönderim anında kayıt artık koşulu sağlamıyor"),
-                satir(2, 300, "Yeni başvurular", "1040", "basvuru@kurum.gov.tr", "GONDERILDI", 2, ""),
-                satir(1, 1500, "Tahsisi bitecek taşınmazlar raporu", "rapor:2026-12-09 08:30", "mudur@kurum.gov.tr", "GONDERILDI", 1, ""),
-            ]));
+            let l = |zaman: &str, seviye: Tur, metin: &str| LogSatiri { zaman: zaman.into(), seviye, metin: metin.into() };
+            u.son_loglar = vec![
+                l("15:21:06", Tur::Bilgi, "Mail 'Yeni başvurular': 3 yeni kayıt listesi gönderildi. Alıcılar: basvuru@kurum.gov.tr. Konu: 3 yeni başvuru. Ekler: Yeni_basvurular_20261211_1521.xlsx (8 KB), Yeni_basvurular_20261211_1521.pdf (27 KB). Kayıtlar: 1041, 1042, 1043"),
+                l("15:21:03", Tur::Bilgi, "Mail 'Yeni başvurular': koşula yeni uyan 3 kayıt kuyruğa alındı: 1041, 1042, 1043"),
+                l("15:20:58", Tur::Bilgi, "Mail 'Yeni başvurular' değişti: koşullar (önceki: Kaynak: public.basvuru; koşullar: durum eşittir (=) 'YENI'.). Seçim değiştiği için mail yeniden başlatılacak; koşula şu an uyan ve daha önce gönderilmemiş kayıtlar gönderilecek."),
+                l("15:10:41", Tur::Hata, "Mail 'Tahsis raporu': kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57 Client not authenticated to send mail.)"),
+                l("15:00:12", Tur::Bilgi, "Mail 'Yapı ruhsatı' izleniyor: son 10 dk'da 120 kontrol, koşula uyan 7 kayıt, yeni kayıt yok; koşula uyan kayıtların hepsi daha önce listelendi veya atlandı."),
+            ];
+            if let Some(k) = u.kayitli.kurallar.get(1) {
+                u.gonderilemeyen.insert(k.id.clone(), (2, "kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57)".into()));
+            }
             u.sayfa = Sayfa::Gecmis;
             let simdi = crate::kayit::simdi();
             let idler: Vec<String> = u.kayitli.kurallar.iter().map(|k| k.id.clone()).collect();
@@ -801,11 +789,9 @@ mod goruntu {
             if let Some(i) = idler.get(2) {
                 u.kural_izleme.insert(i.clone(), (simdi - 25, 37));
             }
-            cek(&u, "sayfa_gecmis", 1600.0, &cikti);
-            u.gecmis_filtre = GecmisFiltresi::Hatali;
-            cek(&u, "sayfa_gecmis_hatali", 1100.0, &cikti);
-            u.gecmis = Some(Yukleme::Hazir(vec![]));
-            u.gecmis_filtre = GecmisFiltresi::Tumu;
+            cek(&u, "sayfa_gecmis", 1100.0, &cikti);
+            u.son_loglar.clear();
+            u.gonderilemeyen.clear();
             cek(&u, "sayfa_gecmis_bos", 860.0, &cikti);
             u.sayfa = Sayfa::Kurallar;
         }

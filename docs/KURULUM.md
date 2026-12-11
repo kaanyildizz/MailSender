@@ -125,7 +125,7 @@ Kurulumun doğru olduğunu şu sırayla kontrol edin:
 2. **E-posta** sayfasında **Test maili gönder** ile gelen kutunuza mail ulaştı.
 3. **Servis** sayfasında durum **Çalışıyor** ve sol alttaki nokta yeşil.
 4. **Mailler** sayfasında bir mail tanımlayıp **Eşleşen kayıtları say** ve **Örnek mail gönder** ile denediniz (bkz. [KULLANIM.md](KULLANIM.md)).
-5. Maili aktif edip kaydettikten sonra **Loglar** sayfasının üstündeki **Mail durumu** bölümünde o mail için "Son kontrol" zamanı görünüyor.
+5. Maili aktif edip kaydettikten sonra **Loglar** sayfasının üstündeki **Mail durumu** bölümünde o mail için "Son kontrol" zamanı görünüyor ve **Son loglar**'da "Mail '…' başlatıldı" satırı var.
 
 ## 5. Güncelleme ve kaldırma
 

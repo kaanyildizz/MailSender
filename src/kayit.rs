@@ -71,16 +71,15 @@ pub struct Bekleyen {
     pub deneme: u32,
 }
 
-#[derive(Debug, Clone)]
-pub struct GecmisSatiri {
-    pub id: i64,
-    pub zaman: i64,
-    pub kural_adi: String,
-    pub satir_anahtari: String,
-    pub alicilar: String,
-    pub durum: String,
-    pub deneme: u32,
-    pub son_hata: String,
+/// Kural (yeniden) başlatılınca koşulu o an sağlayan kayıtların dağılımı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Baslangic {
+    /// Kuyruğa alınan (yeni, daha önce atlanmış veya hiç gönderilmeden iptal olmuş).
+    pub kuyruga: usize,
+    /// Atlanan ("Koşula şu an uyan kayıtlara da gönder" kapalı).
+    pub atlanan: usize,
+    /// Daha önce gönderilmiş, sırada veya gönderilemedi durumunda; dokunulmaz.
+    pub onceden: usize,
 }
 
 impl Kayit {
@@ -114,13 +113,15 @@ impl Kayit {
             .optional()?)
     }
 
-    /// Kuralı (yeniden) başlatır. `gonder` false ise o an koşulu sağlayan ve
-    /// kaydı olmayan satırlar ATLANDI olur. true ise bu satırlar ve daha önce
-    /// atlanmış olanlar kuyruğa alınır. Gönderilmiş kayıtlara dokunulmaz.
-    pub fn baslat(&mut self, kural_id: &str, kural_adi: &str, imza: &str, anahtarlar: &[String], gonder: bool, neden: &str) -> Result<usize> {
+    /// Kuralı (yeniden) başlatır.
+    /// - `gonder` false: koşulu o an sağlayan, kaydı olmayan veya hiç gönderilmeden
+    ///   iptal olmuş kayıtlar ATLANDI olur (mail gitmez).
+    /// - `gonder` true: bunlar ve daha önce atlanmış olanlar kuyruğa alınır.
+    /// Gönderilmiş, sırada bekleyen veya gönderilemedi durumundaki kayıtlara dokunulmaz.
+    pub fn baslat(&mut self, kural_id: &str, kural_adi: &str, imza: &str, anahtarlar: &[String], gonder: bool, neden: &str) -> Result<Baslangic> {
         let t = simdi();
         let tx = self.c.transaction()?;
-        let mut eklenen = 0;
+        let mut b = Baslangic::default();
         {
             let (durum, aciklama) = if gonder { ("GONDERILECEK", "") } else { ("ATLANDI", neden) };
             let mut ekle = tx.prepare(
@@ -128,15 +129,19 @@ impl Kayit {
                      (kural_id, kural_adi, satir_anahtari, durum, son_hata, sonraki_deneme, olusturma, guncelleme)
                  VALUES (?1, ?2, ?3, ?6, ?5, ?4, ?4, ?4)",
             )?;
+            // Hiç gönderilmemiş kayıtlar (atlanmış veya iptal olmuş) yeniden değerlendirilir.
             let mut ac = tx.prepare(
-                "UPDATE gonderim SET durum = 'GONDERILECEK', deneme = 0, sonraki_deneme = ?3, son_hata = '', guncelleme = ?3
-                  WHERE kural_id = ?1 AND satir_anahtari = ?2 AND durum = 'ATLANDI'",
+                "UPDATE gonderim SET durum = ?4, deneme = 0, sonraki_deneme = ?3, son_hata = ?5, guncelleme = ?3, kural_adi = ?6
+                  WHERE kural_id = ?1 AND satir_anahtari = ?2
+                    AND (durum = 'IPTAL' OR (durum = 'ATLANDI' AND ?4 = 'GONDERILECEK'))",
             )?;
             for a in anahtarlar {
-                let n = ekle.execute(params![kural_id, kural_adi, a, t, aciklama, durum])?;
-                eklenen += n;
-                if gonder && n == 0 {
-                    eklenen += ac.execute(params![kural_id, a, t])?;
+                let n = ekle.execute(params![kural_id, kural_adi, a, t, aciklama, durum])?
+                    + ac.execute(params![kural_id, a, t, durum, aciklama, kural_adi])?;
+                match (n > 0, gonder) {
+                    (true, true) => b.kuyruga += 1,
+                    (true, false) => b.atlanan += 1,
+                    (false, _) => b.onceden += 1,
                 }
             }
         }
@@ -146,11 +151,14 @@ impl Kayit {
             params![kural_id, imza, t],
         )?;
         tx.commit()?;
-        Ok(eklenen)
+        Ok(b)
     }
 
+    /// Bu kural için daha önce listelenmiş (gönderilmiş, sırada, atlanmış veya
+    /// gönderilemedi) kayıtlar. Hiç gönderilmeden iptal olanlar sayılmaz: koşula
+    /// yeniden uyarlarsa tekrar listelenirler.
     pub fn bilinen_anahtarlar(&self, kural_id: &str) -> Result<HashSet<String>> {
-        let mut s = self.c.prepare("SELECT satir_anahtari FROM gonderim WHERE kural_id = ?1")?;
+        let mut s = self.c.prepare("SELECT satir_anahtari FROM gonderim WHERE kural_id = ?1 AND durum <> 'IPTAL'")?;
         let v = s.query_map([kural_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(v)
     }
@@ -162,6 +170,23 @@ impl Kayit {
             "INSERT OR IGNORE INTO gonderim
                  (kural_id, kural_adi, satir_anahtari, durum, sonraki_deneme, olusturma, guncelleme)
              VALUES (?1, ?2, ?3, 'GONDERILECEK', ?4, ?4, ?4)",
+            params![kural_id, kural_adi, anahtar, t],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Koşula uyan kaydı kuyruğa alır: kaydı yoksa ekler, hiç gönderilmeden
+    /// iptal olmuşsa yeniden açar. Diğer durumlarda false (her kayıt bir kez).
+    pub fn kayit_kuyruga_al(&self, kural_id: &str, kural_adi: &str, anahtar: &str) -> Result<bool> {
+        let t = simdi();
+        let n = self.c.execute(
+            "INSERT INTO gonderim
+                 (kural_id, kural_adi, satir_anahtari, durum, sonraki_deneme, olusturma, guncelleme)
+             VALUES (?1, ?2, ?3, 'GONDERILECEK', ?4, ?4, ?4)
+             ON CONFLICT (kural_id, satir_anahtari) DO UPDATE
+                SET durum = 'GONDERILECEK', deneme = 0, sonraki_deneme = excluded.sonraki_deneme,
+                    son_hata = '', guncelleme = excluded.guncelleme, kural_adi = excluded.kural_adi
+              WHERE gonderim.durum = 'IPTAL'",
             params![kural_id, kural_adi, anahtar, t],
         )?;
         Ok(n == 1)
@@ -311,40 +336,29 @@ impl Kayit {
         }
     }
 
-    /// Arayüz: HATA veya IPTAL kaydını yeniden kuyruğa alır.
-    pub fn tekrar_kuyruga(&self, id: i64) -> Result<bool> {
-        let t = simdi();
-        let n = self.c.execute(
-            "UPDATE gonderim SET durum = 'GONDERILECEK', deneme = 0, sonraki_deneme = ?2,
-                    son_hata = 'Arayüzden tekrar kuyruğa alındı.', guncelleme = ?2
-              WHERE id = ?1 AND durum IN ('HATA', 'IPTAL')",
-            params![id, t],
-        )?;
-        Ok(n == 1)
-    }
-
-    pub fn gecmis(&self, limit: u32, atlananlar: bool) -> Result<Vec<GecmisSatiri>> {
+    /// Arayüz: kural başına gönderilemeyen kayıt sayısı ve en son hata.
+    pub fn gonderilemeyenler(&self) -> Result<HashMap<String, (i64, String)>> {
         let mut s = self.c.prepare(
-            "SELECT id, guncelleme, kural_adi, satir_anahtari, alicilar, durum, deneme, son_hata
-               FROM gonderim
-              WHERE ?2 OR durum <> 'ATLANDI'
-              ORDER BY guncelleme DESC, id DESC LIMIT ?1",
+            "SELECT kural_id, count(*),
+                    (SELECT son_hata FROM gonderim g2 WHERE g2.kural_id = g.kural_id AND g2.durum = 'HATA'
+                      ORDER BY guncelleme DESC, id DESC LIMIT 1)
+               FROM gonderim g WHERE durum = 'HATA' GROUP BY kural_id",
         )?;
         let v = s
-            .query_map(params![limit, atlananlar], |r| {
-                Ok(GecmisSatiri {
-                    id: r.get(0)?,
-                    zaman: r.get(1)?,
-                    kural_adi: r.get(2)?,
-                    satir_anahtari: r.get(3)?,
-                    alicilar: r.get(4)?,
-                    durum: r.get(5)?,
-                    deneme: r.get(6)?,
-                    son_hata: r.get(7)?,
-                })
-            })?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)?, r.get::<_, String>(2)?))))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(v)
+    }
+
+    /// Arayüz: kuralın gönderilemeyen kayıtlarını yeniden kuyruğa alır.
+    pub fn gonderilemeyenleri_tekrarla(&self, kural_id: &str) -> Result<usize> {
+        let t = simdi();
+        Ok(self.c.execute(
+            "UPDATE gonderim SET durum = 'GONDERILECEK', deneme = 0, sonraki_deneme = ?2,
+                    son_hata = 'Arayüzden tekrar kuyruğa alındı.', guncelleme = ?2
+              WHERE kural_id = ?1 AND durum = 'HATA'",
+            params![kural_id, t],
+        )?)
     }
 }
 
@@ -368,15 +382,51 @@ mod testler {
         let mut k = bellekte();
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // Varsayılan: mevcut kayıtlar atlanır.
-        assert_eq!(k.baslat("r", "R", "i1", &a(&["1", "2"]), false, "atlandı").unwrap(), 2);
+        assert_eq!(k.baslat("r", "R", "i1", &a(&["1", "2"]), false, "atlandı").unwrap().atlanan, 2);
         // 1 gönderilmiş olsun.
         k.c.execute("UPDATE gonderim SET durum = 'GONDERILDI' WHERE satir_anahtari = '1'", []).unwrap();
         // Seçenek açılınca: atlanmış (2) ve yeni (3) kuyruğa girer, gönderilmiş (1) değişmez.
-        assert_eq!(k.baslat("r", "R", "i2", &a(&["1", "2", "3"]), true, "").unwrap(), 2);
+        let b = k.baslat("r", "R", "i2", &a(&["1", "2", "3"]), true, "").unwrap();
+        assert_eq!(b, Baslangic { kuyruga: 2, atlanan: 0, onceden: 1 });
         assert_eq!(
             durumlar(&k),
             vec![("1".into(), "GONDERILDI".into()), ("2".into(), "GONDERILECEK".into()), ("3".into(), "GONDERILECEK".into())]
         );
         assert_eq!(k.baslangic_imzasi("r").unwrap().as_deref(), Some("i2"));
+    }
+
+    /// Hiç gönderilmeden iptal olan kayıt koşula yeniden uyunca tekrar listelenir;
+    /// gönderilmiş kayıt listelenmez.
+    #[test]
+    fn iptal_olan_kayit_yeniden_listelenir() {
+        let mut k = bellekte();
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        k.baslat("r", "R", "i1", &a(&["1", "2"]), true, "").unwrap();
+        k.c.execute("UPDATE gonderim SET durum = 'GONDERILDI' WHERE satir_anahtari = '1'", []).unwrap();
+        k.c.execute("UPDATE gonderim SET durum = 'IPTAL' WHERE satir_anahtari = '2'", []).unwrap();
+        assert!(!k.bilinen_anahtarlar("r").unwrap().contains("2"));
+        assert!(!k.kayit_kuyruga_al("r", "R", "1").unwrap(), "gönderilmiş kayıt tekrar listelenmez");
+        assert!(k.kayit_kuyruga_al("r", "R", "2").unwrap(), "iptal olan kayıt yeniden kuyruğa girer");
+        assert!(!k.kayit_kuyruga_al("r", "R", "2").unwrap(), "sıradaki kayıt ikinci kez alınmaz");
+        // Yeniden başlatmada (seçenek açık) iptal olan kuyruğa, gönderilmiş önceden sayılır.
+        k.c.execute("UPDATE gonderim SET durum = 'IPTAL' WHERE satir_anahtari = '2'", []).unwrap();
+        let b = k.baslat("r", "R", "i2", &a(&["1", "2"]), true, "").unwrap();
+        assert_eq!(b, Baslangic { kuyruga: 1, atlanan: 0, onceden: 1 });
+        // Seçenek kapalıyken iptal olan kayıt atlanır (mail gitmez).
+        k.c.execute("UPDATE gonderim SET durum = 'IPTAL' WHERE satir_anahtari = '2'", []).unwrap();
+        let b = k.baslat("r", "R", "i3", &a(&["1", "2"]), false, "atlandı").unwrap();
+        assert_eq!(b, Baslangic { kuyruga: 0, atlanan: 1, onceden: 1 });
+        assert_eq!(durumlar(&k)[1], ("2".into(), "ATLANDI".into()));
+    }
+
+    #[test]
+    fn gonderilemeyenler_tekrar() {
+        let mut k = bellekte();
+        k.baslat("r", "R", "i1", &["1".to_string(), "2".to_string()], true, "").unwrap();
+        k.c.execute("UPDATE gonderim SET durum = 'HATA', son_hata = 'kalıcı hata: x'", []).unwrap();
+        let g = k.gonderilemeyenler().unwrap();
+        assert_eq!(g.get("r").map(|x| x.0), Some(2));
+        assert_eq!(k.gonderilemeyenleri_tekrarla("r").unwrap(), 2);
+        assert!(k.gonderilemeyenler().unwrap().is_empty());
     }
 }

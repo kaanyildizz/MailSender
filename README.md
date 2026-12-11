@@ -42,7 +42,9 @@ Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanl�
 
 ## Takip
 
-**Loglar** sayfası her mailin son kontrolünü, koşula uyan kayıt sayısını, gönderilemeyen maillerin nedenini ve ne yapılması gerektiğini gösterir.
+Asıl kayıt **log dosyasıdır** (`logs\mailsender.YYYY-MM-DD.log`, 30 gün): ayar değişiklikleri (hangi mailde ne değişti), her mailin başlatılması, koşula uyan kayıt sayısındaki değişimler, kuyruğa alınan kayıtlar, gönderilen mailler (alıcı, kayıt sayısı, ekler), hatalar ve her mail için 10 dakikada bir "izleniyor" satırı.
+
+Ayar penceresindeki **Loglar** sayfası anlık bir özettir: her mailin son kontrolü ve koşula uyan kayıt sayısı, gönderilemeyen kayıtlar (nedeni, ne yapılmalı, **Tekrar gönder**) ve log dosyasının son 5 satırı.
 
 Ayar penceresi boyutlandırılabilir: ayar sayfaları geniş pencerede iki sütun (solda ayarlar, sağda test, önizleme ve bilgi), dar pencerede tek sütun olur; Loglar sayfası pencerenin genişliğini kullanır.
 
@@ -51,7 +53,7 @@ Ayar penceresi boyutlandırılabilir: ayar sayfaları geniş pencerede iki sütu
 - Her sorgu salt okunur bir işlem (`READ ONLY` transaction) içinde çalışır.
 - Koşul değerleri sorguya parametre olarak gönderilir; SQL enjeksiyonu yapılamaz. Kolon ve tablo adları veritabanından doğrulanır.
 - Şifreler `config.toml` içinde bu bilgisayara özel (Windows DPAPI) şifrelenir; servis kurulunca dosya yalnızca servis ve yöneticiler tarafından okunabilir.
-- Loglarda şifre ve mail içeriği yer almaz.
+- Loglarda şifre, kayıtların değerleri ve mail metni yer almaz; yalnızca mail konusu, alıcılar ve kayıt anahtarları yazılır.
 - Gönderim kayıtları programın kendi klasöründeki SQLite dosyasında (`veri\mailsender.db`) tutulur.
 
 ## Kaynaktan derleme
