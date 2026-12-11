@@ -7,9 +7,18 @@ MailSender, PostgreSQL veritabanındaki bir tabloyu, view'i veya bir SELECT sorg
 - Veritabanına **yalnızca okuma** yapılır; kurumun hiçbir tablosuna kayıt eklenmez veya değiştirilmez.
 - Kayıt başına ayrı mail gönderilmez: eşleşen tüm kayıtlar tek mailde gider.
 
+## İndirme
+
+Kurulum paketi bu deponun **[`indir`](indir)** klasöründedir: **[indir/MailSender-1.0.0.zip](indir/MailSender-1.0.0.zip)**
+
+1. Yukarıdaki bağlantıya tıklayın.
+2. Açılan sayfanın sağ üstündeki indirme düğmesine (**Download raw file**, aşağı ok simgesi) basın.
+
+Paketin içinde `MailSender.exe`, kurulum ve kullanım kılavuzları (`docs\KURULUM.md`, `docs\KULLANIM.md`) ve yazı tipi lisansı vardır. `indir` klasöründeki paket her zaman en güncel sürümdür; GitHub'daki Releases sayfasına bakmanız gerekmez.
+
 ## Hızlı başlangıç
 
-1. [Releases](../../releases) sayfasından `MailSender-1.0.0.zip` dosyasını indirin ve sunucuda kalıcı bir klasöre açın (ör. `D:\Uygulamalar\MailSender-1.0.0`).
+1. `MailSender-1.0.0.zip` dosyasını indirin (bkz. İndirme) ve sunucuda kalıcı bir klasöre açın (ör. `D:\Uygulamalar\MailSender-1.0.0`).
 2. Veritabanı yöneticisinden yalnızca SELECT yetkisi olan bir kullanıcı isteyin ([KURULUM.md – Veritabanı kullanıcısı](docs/KURULUM.md#2-veritabanı-kullanıcısı)).
 3. `MailSender.exe`'yi çalıştırın (yönetici onayı ister). **Veritabanı**, **E-posta** ve **Kurum** sayfalarını doldurup **Kaydet**'e basın.
 4. **Mailler** sayfasında **Yeni mail** ile tabloyu, koşulları, alıcıları ve mail içeriğini girin. **Eşleşen kayıtları say** ve **Örnek mail gönder** ile deneyin.
@@ -59,7 +68,7 @@ cargo build --release
 $env:MAILSENDER_YONETICISIZ = "1"; cargo test
 ```
 
-Paket içeriği: `MailSender.exe`, `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt`.
+Paket içeriği: `MailSender.exe`, `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt`. Yeni sürüm hazırlanınca bu dosyalar `MailSender-1.0.0` adlı bir klasörde zip'lenir ve `indir\` klasöründeki paketin yerine konur.
 
 ## Lisans
 

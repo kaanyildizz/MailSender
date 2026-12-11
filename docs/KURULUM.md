@@ -24,8 +24,8 @@ Kuruluma başlamadan önce şunların hazır olduğundan emin olun:
 
 ## 1. Klasör
 
-1. [Releases](https://github.com/kaanyildizz/MailSender/releases) sayfasından `MailSender-1.0.0.zip` dosyasını indirin.
-2. Zip'i sunucuda kalıcı bir klasöre açın.
+1. Paketi indirin: GitHub'da deponun ana sayfasında **indir** klasörüne girin (<https://github.com/kaanyildizz/MailSender/tree/main/indir>), `MailSender-1.0.0.zip` dosyasına tıklayın ve sağ üstteki indirme düğmesine (**Download raw file**) basın. Releases sayfasına bakmanız gerekmez; en güncel paket her zaman bu klasördedir.
+2. Zip'i sunucuda kalıcı bir klasöre açın. Zip'in içinde `MailSender-1.0.0` klasörü vardır; içindekiler `MailSender.exe`, `docs\` ve `varliklar\` klasörleridir.
 
 Klasör kalıcı bir yerde olmalı (ör. `D:\Uygulamalar\MailSender-1.0.0`). Masaüstü, İndirilenler veya kullanıcı klasörü kullanmayın. Servis exe'yi bu klasörden çalıştırır; kurduktan sonra klasörü taşımayın.
 
@@ -36,7 +36,8 @@ Klasör kalıcı bir yerde olmalı (ör. `D:\Uygulamalar\MailSender-1.0.0`). Mas
 | `logo.png` / `logo.jpg` | Kurum sayfasından logo seçince buraya kopyalanır |
 | `logs\` | Günlük log dosyaları (30 gün saklanır) |
 | `veri\mailsender.db` | Gönderim kayıtları |
-| `LICENSE_DEJAVU.txt` | PDF eklerinde kullanılan DejaVu yazı tipinin lisansı (yazı tipi exe'nin içindedir) |
+| `docs\` | Kurulum ve kullanım kılavuzu (`KURULUM.md`, `KULLANIM.md`) |
+| `varliklar\yazitipi\LICENSE_DEJAVU.txt` | PDF eklerinde kullanılan DejaVu yazı tipinin lisansı (yazı tipi exe'nin içindedir) |
 
 İnternetten veya e-postayla gelen dosyayı Windows engelleyebilir. Engeli kaldırmak için PowerShell'de (klasör yolunu kendinize göre değiştirin):
 
@@ -130,9 +131,9 @@ Kurulumun doğru olduğunu şu sırayla kontrol edin:
 
 **Yeni sürüme güncelleme:**
 
-1. Yeni sürümün zip'ini indirip geçici bir klasöre açın.
+1. Yeni paketi, ilk kurulumdaki gibi deponun **indir** klasöründen indirip geçici bir klasöre açın.
 2. Servis sayfasında **Durdur**'a basın ve ayar penceresini kapatın.
-3. Kurulu klasördeki `MailSender.exe`'yi yenisiyle değiştirin; paketteki `KURULUM.md`, `KULLANIM.md` ve `LICENSE_DEJAVU.txt` dosyalarını da klasöre kopyalayın. `config.toml`, `logo.*`, `logs\` ve `veri\` klasörüne dokunmayın.
+3. Kurulu klasördeki `MailSender.exe`'yi yenisiyle değiştirin; paketteki `docs\` ve `varliklar\` klasörlerini de kopyalayın. `config.toml`, `logo.*`, `logs\` ve `veri\` klasörüne dokunmayın.
 4. Exe "kullanımda" hatasıyla değiştirilemiyorsa birkaç saniye bekleyip yeniden deneyin; servis tamamen durana kadar dosya kilitli kalabilir.
 5. Ayar penceresini açıp Servis sayfasında **Başlat**'a basın.
 
@@ -140,7 +141,7 @@ Aynı işlem yönetici PowerShell'de şöyle yapılabilir (yolları kendinize g�
 
 ```powershell
 Stop-Service MailSender
-Copy-Item "C:\Temp\MailSender-1.0.0\*" "D:\Uygulamalar\MailSender-1.0.0\" -Force
+Copy-Item "C:\Temp\MailSender-1.0.0\*" "D:\Uygulamalar\MailSender-1.0.0\" -Recurse -Force
 Start-Service MailSender
 ```
 
