@@ -44,9 +44,9 @@ Koşullar sabit değerlerle (ör. `durum = 'ONAY'`) ve **kalan süre** ile kurul
 
 ## Takip
 
-Asıl kayıt **log dosyasıdır** (`logs\mailsender.YYYY-MM-DD.log`, 30 gün): ayar değişiklikleri (hangi mailde ne değişti), her mailin başlatılması, koşula uyan kayıt sayısındaki değişimler, kuyruğa alınan kayıtlar, gönderilen mailler (alıcı, kayıt sayısı, ekler), hatalar ve her mail için 10 dakikada bir "izleniyor" satırı.
+Asıl kayıt **log dosyasıdır** (`logs\mailsender.YYYY-MM-DD.log`, 30 gün): ayar değişiklikleri (hangi mailde ne değişti), mailin hemen veya zamanında gönderilmek üzere kuyruğa alınması, koşula uyan kayıt sayısındaki değişimler, gönderilen mailler (alıcı, kayıt sayısı, ekler), hatalar ve her mail için 10 dakikada bir "izleniyor" satırı.
 
-Ayar penceresindeki **Loglar** sayfası anlık bir özettir: her mailin son kontrolü ve koşula uyan kayıt sayısı, gönderilemeyen kayıtlar (nedeni, ne yapılmalı, **Tekrar gönder**) ve log dosyasının son 5 satırı.
+Ayar penceresindeki **Loglar** sayfası anlık bir özettir: her mailin son kontrolü ve koşula uyan kayıt sayısı, gönderilemeyen mailler (nedeni, ne yapılmalı, **Tekrar gönder**) ve log dosyasının son 5 satırı.
 
 Ayar penceresi boyutlandırılabilir: ayar sayfaları geniş pencerede iki sütun (solda ayarlar, sağda test, önizleme ve bilgi), dar pencerede tek sütun olur; Loglar sayfası pencerenin genişliğini kullanır.
 

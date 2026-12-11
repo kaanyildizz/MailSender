@@ -85,8 +85,8 @@ Takibin asıl kaynağı **log dosyasıdır**. Ayar penceresindeki **Loglar** say
 
 **Loglar sayfası** (birkaç saniyede bir kendiliğinden yenilenir):
 
-- **Mail durumu**: her mail için servisin son kontrol zamanı ve o an koşula uyan kayıt sayısı. Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa ama mail gitmiyorsa, bu kayıtlar daha önce gönderilmiş veya mail açıldığında atlanmıştır (log dosyasında "başlatıldı" satırına ve **Koşula şu an uyan kayıtlara da gönder** seçeneğine bakın).
-- Bir mailin gönderilemeyen kayıtları varsa aynı bölümde kırmızı şeritte sayısı, **Neden** ve **Ne yapmalı** yazar. **Tekrar gönder** bu kayıtları yeniden sıraya alır; servis bir sonraki kontrolde tek mailde gönderir.
+- **Mail durumu**: her mail için servisin son kontrol zamanı, o an koşula uyan kayıt sayısı ve zamanlaması. Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa mail seçilen gün ve saatte gider, gün seçilmemişse yalnızca tanım değişince gider.
+- Bir mailin gönderilemeyen gönderimleri varsa aynı bölümde kırmızı şeritte sayısı, **Neden** ve **Ne yapmalı** yazar. **Tekrar gönder** maili yeniden sıraya alır; servis bir sonraki kontrolde koşula o an uyan tüm kayıtlarla gönderir.
 - **Son loglar**: log dosyasının son 5 satırı. **Log dosyasını aç** bugünün log dosyasını Not Defteri'nde, **Log klasörü** `logs` klasörünü açar.
 
 **Log dosyası** (`logs\mailsender.YYYY-MM-DD.log`, her gün yeni dosya, 30 gün saklanır) servisin yaptığı her şeyi yazar:
