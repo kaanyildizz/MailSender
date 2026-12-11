@@ -60,7 +60,9 @@ Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı
 - Mail resmi yazışmaya uygun sade bir görünümdedir. Yukarıdan aşağıya:
   1. Üst bilgi: logo, bakanlık, müdürlük, kurum ve uygulama adı; siyah yazıyla, ortalı.
   2. Mesaj: Mailler sayfasında yazdığınız metin.
-  3. Kayıt tablosu: koyu lacivert başlık satırı, ince gri çizgili sıkı satırlar. Tablo içeriği kadar geniştir.
+  3. Kayıt tablosu: koyu lacivert başlık satırı, ince gri çizgili sıkı satırlar. Tablo mailin genişliğine yayılır; 4'ten fazla kolon varsa mail daha geniş hazırlanır.
+  
+  Yazı tipi her yerde Arial'dır. Outlook dahil yaygın mail programlarında aynı görünür; boş hücreler satırı yükseltmez.
   4. Alt bilgi: koyu lacivert zemin üzerinde beyaz yazı ("Bu e-posta … tarafından gönderilmektedir").
 - Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** (varsayılan 20, en fazla 200) kadar kayıt görünür. Kayıt sayısı bunu aşmıyorsa tamamı tabloda yer alır ve ayrıca bir not yazılmaz.
 - Aşıyorsa tablonun hemen altında küçük bir not çıkar:

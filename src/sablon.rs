@@ -49,6 +49,9 @@ const ZEBRA: &str = "#f6f6f6";
 const CIZGI: &str = "#d4d4d4";
 const YAZI: &str = "#1a1a1a";
 const SIYAH: &str = "#000000";
+/// Outlook (Word motoru) yazı tipini tablodan hücreye aktarmaz ve tırnaksız
+/// çok kelimeli adları tanımaz; bu yüzden her metin öğesine ayrıca verilir.
+const YAZI_TIPI: &str = "font-family:Arial,Helvetica,sans-serif;";
 
 /// Yer tutucuları doldurur. `kacis` her parçaya (sabit metin ve değer) uygulanır.
 fn doldur(metin: &str, d: &Degerler, kacis: fn(&str) -> String) -> String {
@@ -96,7 +99,7 @@ fn govde_html(metin: &str, d: &Degerler) -> String {
     duz.split("\n\n")
         .map(str::trim)
         .filter(|p| !p.is_empty())
-        .map(|p| format!("<p style=\"margin:0 0 14px 0;\">{}</p>", doldur(p, d, html_kacis).replace('\n', "<br>")))
+        .map(|p| format!("<p style=\"margin:0 0 14px 0;{YAZI_TIPI}font-size:14px;line-height:21px;color:{YAZI};\">{}</p>", doldur(p, d, html_kacis).replace('\n', "<br>")))
         .collect()
 }
 
@@ -135,12 +138,12 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
     );
     h.push_str(&format!("<title>{}</title></head>", html_kacis(konu)));
     h.push_str(&format!(
-        "<body style=\"margin:0;padding:0;background-color:{ZEMIN};font-family:Segoe UI,Arial,Helvetica,sans-serif;color:{YAZI};\">\
+        "<body style=\"margin:0;padding:0;background-color:{ZEMIN};{YAZI_TIPI}color:{YAZI};\">\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:{ZEMIN};\"><tr>\
          <td align=\"center\" style=\"padding:24px 12px;\">\
          <table role=\"presentation\" width=\"{genislik}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:{genislik}px;background-color:#ffffff;border:1px solid {CIZGI};\">"
     ));
-    h.push_str(&format!("<tr><td align=\"center\" style=\"padding:24px 24px 16px 24px;\">"));
+    h.push_str(&format!("<tr><td align=\"center\" style=\"{YAZI_TIPI}color:{SIYAH};padding:24px 24px 16px 24px;\">"));
     if logo_var {
         h.push_str(&format!(
             "<img src=\"cid:{LOGO_CID}\" height=\"96\" alt=\"{}\" style=\"display:block;border:0;margin:0 auto 14px auto;max-height:96px;\">",
@@ -149,31 +152,31 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
     }
     if !kurum.bakanlik_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:16px;font-weight:bold;letter-spacing:0.5px;color:{SIYAH};\">{}</div>",
+            "<div style=\"{YAZI_TIPI}font-size:16px;font-weight:bold;color:{SIYAH};\">{}</div>",
             html_kacis(kurum.bakanlik_adi.trim())
         ));
     }
     if !kurum.mudurluk_adi.trim().is_empty() {
-        h.push_str(&format!("<div style=\"font-size:14px;margin-top:4px;color:{SIYAH};\">{}</div>", html_kacis(kurum.mudurluk_adi.trim())));
+        h.push_str(&format!("<div style=\"{YAZI_TIPI}font-size:14px;margin-top:4px;color:{SIYAH};\">{}</div>", html_kacis(kurum.mudurluk_adi.trim())));
     }
     if !kurum.kurum_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:13px;margin-top:4px;color:{SIYAH};\">{}</div>",
+            "<div style=\"{YAZI_TIPI}font-size:13px;margin-top:4px;color:{SIYAH};\">{}</div>",
             html_kacis(kurum.kurum_adi.trim())
         ));
     }
     if !kurum.uygulama_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:13px;font-weight:bold;color:{SIYAH};margin-top:10px;letter-spacing:1px;\">{}</div>",
+            "<div style=\"{YAZI_TIPI}font-size:13px;font-weight:bold;color:{SIYAH};margin-top:10px;\">{}</div>",
             html_kacis(kurum.uygulama_adi.trim())
         ));
     }
     h.push_str("</td></tr>");
-    h.push_str(&format!("<tr><td style=\"border-top:1px solid {CIZGI};padding:20px 32px 8px 32px;font-size:14px;line-height:21px;\">"));
+    h.push_str(&format!("<tr><td style=\"border-top:1px solid {CIZGI};padding:20px 32px 8px 32px;{YAZI_TIPI}font-size:14px;line-height:21px;color:{YAZI};\">"));
     h.push_str(icerik);
     h.push_str("</td></tr>");
     h.push_str(&format!(
-        "<tr><td align=\"center\" style=\"background-color:{LACIVERT};padding:14px 32px;font-size:12px;line-height:18px;color:#ffffff;\">{}{}</td></tr>",
+        "<tr><td align=\"center\" style=\"background-color:{LACIVERT};padding:14px 32px;{YAZI_TIPI}font-size:12px;line-height:18px;color:#ffffff;\">{}{}</td></tr>",
         html_kacis(&alt1),
         if alt2.is_empty() { String::new() } else { format!("<br>{}", html_kacis(&alt2)) }
     ));
@@ -284,11 +287,14 @@ pub fn simdi_metin() -> (String, String) {
 /// Liste mailinde gösterilen önizleme tablosu.
 fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> String {
     // Sıkı veri tablosu: e-posta istemcileri (Outlook dahil) betik ve dış stil
-    // çalıştırmadığı için biçim satır içi verilir. Tablo içeriği kadar geniştir.
+    // çalıştırmadığı için biçim satır içi verilir. Tablo mesaj alanının tüm
+    // genişliğini kaplar. Outlook satır yüksekliğini ve yazı tipini tablodan
+    // hücreye aktarmadığı için bunlar her hücrede ayrıca verilir.
     let mut ic = format!(
-        "<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"border-collapse:collapse;margin:2px 0 14px 0;font-size:12px;line-height:16px;mso-line-height-rule:exactly;border:1px solid {CIZGI};\">"
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;margin:4px 0 0 0;border:1px solid {CIZGI};\">"
     );
+    let metin = format!("{YAZI_TIPI}font-size:13px;line-height:17px;mso-line-height-rule:exactly;");
     ic.push_str("<tr>");
     // Sayı ve tarihler bölünmez; uzun metinler yalnızca gerekirse satır kırar.
     let hucre_stili = |s: &Sutun| match s.bicim {
@@ -298,7 +304,7 @@ fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> String {
     };
     for s in sutunlar {
         ic.push_str(&format!(
-            "<th align=\"{}\" style=\"background-color:{LACIVERT};color:#ffffff;padding:6px 8px;border:1px solid {LACIVERT};font-weight:bold;white-space:nowrap;\">{}</th>",
+            "<th align=\"{0}\" style=\"{metin}text-align:{0};background-color:{LACIVERT};color:#ffffff;padding:7px 8px;border:1px solid {LACIVERT};font-weight:bold;white-space:nowrap;\">{1}</th>",
             hucre_stili(s).0,
             html_kacis(&s.baslik)
         ));
@@ -310,9 +316,10 @@ fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> String {
         for s in sutunlar {
             let v = d.get(&s.kolon).cloned().flatten().unwrap_or_default();
             let (hiza, ek) = hucre_stili(s);
+            // Boş hücre Outlook'ta satırı yükseltir; boşluk karakteri konur.
+            let icerik = if v.trim().is_empty() { "&nbsp;".to_string() } else { html_kacis(&v) };
             ic.push_str(&format!(
-                "<td align=\"{hiza}\" valign=\"top\" style=\"padding:4px 8px;border:1px solid {CIZGI};{ek}\">{}</td>",
-                html_kacis(&v)
+                "<td align=\"{hiza}\" valign=\"top\" style=\"{metin}text-align:{hiza};color:{YAZI};padding:5px 8px;border:1px solid {CIZGI};{ek}\">{icerik}</td>"
             ));
         }
         ic.push_str("</tr>");
@@ -438,9 +445,9 @@ pub fn olustur_liste(
 
     let not = not.trim_end().to_string();
     let tablo_blogu = match &tablo {
-        None => "<p style=\"margin:0 0 14px 0;color:#333333;\">Koşula uyan kayıt bulunmamaktadır.</p>".to_string(),
+        None => "<p style=\"margin:0 0 14px 0;{YAZI_TIPI}font-size:14px;color:#333333;\">Koşula uyan kayıt bulunmamaktadır.</p>".to_string(),
         Some(t) if !not.is_empty() => format!(
-            "{t}<p style=\"margin:-8px 0 14px 0;font-size:11px;line-height:15px;color:#555555;\">{}</p>",
+            "{t}<p style=\"margin:6px 0 14px 0;{YAZI_TIPI}font-size:11px;line-height:15px;color:#555555;\">{}</p>",
             html_kacis(&not)
         ),
         Some(t) => t.clone(),
