@@ -25,8 +25,8 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
    - **Kime** ve **Bilgi (CC)**: mailin gideceği adresler, virgülle ayrılır.
    - Geçersiz adresler atlanır ve Loglar sayfasında belirtilir.
 6. **Mail içeriği**:
-   - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
-   - **Tablonun yeri**: kayıt tablosu mesajda `{{tablo}}` yazdığınız yere gelir. Yazmazsanız ve mesaj en az üç paragrafsa, "Bilgilerinize" veya "Saygılarımızla" gibi kısa son paragraf tablonun altında kalır; aksi halde tablo mesajın sonuna gelir. Örnek:
+   - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir. Bunları elle yazabilir veya mesajın altındaki **Ekle:** düğmeleriyle ekleyebilirsiniz. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
+   - Mesajda boş satır yeni paragraf başlatır. **Kayıt tablosu mesajın altına gelir.** Örnek mesaj:
      ```
      Sayın Yetkili,
 
@@ -34,7 +34,6 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
 
      Bilgilerinize
      ```
-     Bu mesajda tablo ikinci paragrafın altına, "Bilgilerinize" satırının üstüne gelir.
    - **Mailde gösterilecek kolonlar**: tablonun 100 kolonu olsa da yalnızca seçtikleriniz, seçtiğiniz sırada ve isterseniz kendi başlığınızla gösterilir. Seçim yoksa tüm kolonlar gösterilir.
    - **Mailde gösterilecek kayıt sayısı** (varsayılan 20): mailin içindeki tabloda en fazla bu kadar kayıt görünür; tamamı eklerdedir. Bkz. bölüm 2.
    - Tarihler `GG.AA.YYYY`, tarih-saatler `GG.AA.YYYY SS:DD`, evet/hayır değerleri `Evet/Hayır` olarak yazılır.
@@ -58,7 +57,11 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
 
 Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı mail gönderilmez. Binlerce kaydı mailin içine koymak hem okunmaz hem de mail şablonunu bozar. Bu yüzden:
 
-- Mail koyu lacivert, turkuaz ve beyaz renklerdedir. Kayıtlar sıkı, kolay okunur bir tabloda gösterilir; tablo içeriği kadar geniştir.
+- Mail resmi yazışmaya uygun sade bir görünümdedir. Yukarıdan aşağıya:
+  1. Üst bilgi: logo, bakanlık, müdürlük, kurum ve uygulama adı; siyah yazıyla, ortalı.
+  2. Mesaj: Mailler sayfasında yazdığınız metin.
+  3. Kayıt tablosu: koyu lacivert başlık satırı, ince gri çizgili sıkı satırlar. Tablo içeriği kadar geniştir.
+  4. Alt bilgi: koyu lacivert zemin üzerinde beyaz yazı ("Bu e-posta … tarafından gönderilmektedir").
 - Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** (varsayılan 20, en fazla 200) kadar kayıt görünür. Kayıt sayısı bunu aşmıyorsa tamamı tabloda yer alır ve ayrıca bir not yazılmaz.
 - Aşıyorsa tablonun hemen altında küçük bir not çıkar:
   > Tabloda 1.250 kaydın ilk 20 tanesi gösterilmektedir. Tüm kayıtlar ekteki Excel ve PDF dosyalarındadır.
@@ -89,3 +92,18 @@ Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı
 - Servisin ayrıntılı logu `logs\mailsender.*.log` dosyalarındadır. Loglarda şifre ve mail içeriği yer almaz. Ayar penceresindeki hatalar ekranda gösterilir.
 - `config.toml` başka bir sunucuya kopyalanırsa şifreler çözülemez. Şifreleri arayüzden yeniden girip kaydedin.
 - `config.toml` kilitli olduğu için Not Defteri'yle açmak isterseniz Not Defteri'ni yönetici olarak açın. Ayarları arayüzden değiştirmeniz önerilir.
+
+### Sık karşılaşılan sorunlar
+
+| Belirti | Neden ve çözüm |
+|---|---|
+| Veritabanı testi: "Hedef makine etkin olarak reddetti" / bağlantı zaman aşımı | Sunucu adı veya port yanlış, PostgreSQL bu bilgisayardan bağlantı kabul etmiyor ya da güvenlik duvarı engelliyor. Veritabanı yöneticisinden `pg_hba.conf` ve port erişimini kontrol etmesini isteyin. |
+| Veritabanı testi: "password authentication failed" | Kullanıcı adı veya şifre yanlış. Şifreyi yeniden yazıp **Kaydet**'e basın. |
+| Tablo listesinde tablo görünmüyor | Kullanıcının o tabloda SELECT veya şemada USAGE yetkisi yok (bkz. KURULUM bölüm 2). |
+| Test maili: "530 … not authenticated" | Sunucu oturum açma istiyor. Kimlik doğrulamayı **Kullanıcı adı ve şifre** yapın. |
+| Test maili: "relay access denied" / "550" | Relay bu bilgisayarın IP'sine veya gönderen adresine izin vermiyor. Mail yöneticisinden izin isteyin ya da kullanıcı adı ve şifre ile gönderin. |
+| Test maili: sertifika hatası | Kurum içi sunucu kendinden imzalı sertifika kullanıyor. E-posta sayfasında **Sertifika denetimi**'ni kapatın. |
+| Test maili başarılı ama mail gelmiyor | Gereksiz/spam klasörüne bakın. Mail yöneticisinden gönderen adresinin engellenmediğini kontrol etmesini isteyin. |
+| Mail aktif ama hiç mail gitmiyor | Loglar sayfasının üstündeki **Mail durumu**'na bakın. "koşula uyan 0 kayıt" yazıyorsa koşulu **Eşleşen kayıtları say** ile kontrol edin. Kayıt varsa, mail açıldığında var olan kayıtlar atlanmıştır; **Koşula şu an uyan kayıtlara da gönder** seçeneğini kullanın. |
+| Servis sayfasında servis durmuş görünüyor | **Başlat**'a basın. Yine duruyorsa `logs` klasöründeki son log dosyasına bakın. |
+| Ayarlar başka bilgisayara taşınınca şifreler çalışmıyor | Şifreler yalnızca kaydedildiği bilgisayarda çözülür. Yeni bilgisayarda şifreleri yeniden girip kaydedin. |

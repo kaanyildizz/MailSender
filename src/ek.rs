@@ -23,10 +23,9 @@ const YAZI_KALIN: &[u8] = include_bytes!("../varliklar/yazitipi/DejaVuSans-Bold.
 
 /// Mailin ana rengiyle aynı (başlık satırı).
 const LACIVERT: (u8, u8, u8) = (0x0b, 0x25, 0x45);
-const TURKUAZ: (u8, u8, u8) = (0x00, 0xa6, 0xc8);
-const ZEBRA: (u8, u8, u8) = (0xf2, 0xf7, 0xfa);
-const CIZGI: (u8, u8, u8) = (0xd5, 0xe0, 0xe8);
-const YAZI: (u8, u8, u8) = (0x1b, 0x27, 0x33);
+const ZEBRA: (u8, u8, u8) = (0xf6, 0xf6, 0xf6);
+const CIZGI: (u8, u8, u8) = (0xd4, 0xd4, 0xd4);
+const YAZI: (u8, u8, u8) = (0x1a, 0x1a, 0x1a);
 const SOLUK: (u8, u8, u8) = (0x66, 0x66, 0x66);
 
 #[derive(Debug, Clone)]
@@ -521,7 +520,7 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
                 ozet.push_str(&format!("   ·   {n} Kayıtların tamamı Excel dosyasındadır."));
             }
             s.draw_text(Point::from_xy(x, ty), f_normal.clone(), 8.5, &ozet, false, TextDirection::Auto);
-            kutu(&mut s, KENAR, y + ust_y - 10.0, alan, 1.5, TURKUAZ);
+            kutu(&mut s, KENAR, y + ust_y - 10.0, alan, 1.0, LACIVERT);
             y += ust_y;
         }
 

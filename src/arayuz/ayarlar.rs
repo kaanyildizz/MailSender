@@ -2,6 +2,7 @@
 
 use iced::{
     Alignment::Center,
+    Color,
     Length::{Fill, FillPortion, Shrink},
     Task,
     widget::{Column, column, container, image, responsive, row, scrollable, text, text_input, toggler},
@@ -553,9 +554,9 @@ impl Uygulama {
             ust = ust.push(bilesen::bosluk(6.0));
         }
         let satirlar = [
-            (k.bakanlik_adi.trim(), 15, true, tema::MAIL_LACIVERT),
-            (k.mudurluk_adi.trim(), 13, false, tema::MAIL_LACIVERT),
-            (k.kurum_adi.trim(), 12, false, tema::IKINCIL),
+            (k.bakanlik_adi.trim(), 15, true, tema::MAIL_SIYAH),
+            (k.mudurluk_adi.trim(), 13, false, tema::MAIL_SIYAH),
+            (k.kurum_adi.trim(), 12, false, tema::MAIL_SIYAH),
         ];
         let mut bos = true;
         for (metin, boyut, kalin, renk) in satirlar {
@@ -567,19 +568,19 @@ impl Uygulama {
         }
         if !k.uygulama_adi.trim().is_empty() {
             ust = ust.push(bilesen::bosluk(4.0));
-            ust = ust.push(text(k.uygulama_adi.trim()).size(12).font(KALIN).color(tema::MAIL_TURKUAZ));
+            ust = ust.push(text(k.uygulama_adi.trim()).size(12).font(KALIN).color(tema::MAIL_SIYAH));
         }
         if bos && k.uygulama_adi.trim().is_empty() {
             ust = ust.push(bilesen::aciklama("Kurum bilgilerini doldurdukça burada görünür."));
         }
         let uygulama = if k.uygulama_adi.trim().is_empty() { "MailSender" } else { k.uygulama_adi.trim() };
         let ikinci = [k.bakanlik_adi.trim(), k.mudurluk_adi.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" - ");
-        let mut alt = column![text(format!("Bu e-posta {uygulama} tarafından gönderilmektedir. Lütfen yanıtlamayınız.")).size(11).color(tema::MAIL_ALT_METIN).align_x(Center)]
+        let mut alt = column![text(format!("Bu e-posta {uygulama} tarafından gönderilmektedir. Lütfen yanıtlamayınız.")).size(11).color(Color::WHITE).align_x(Center)]
             .spacing(2)
             .align_x(Center)
             .width(Fill);
         if !ikinci.is_empty() {
-            alt = alt.push(text(ikinci).size(11).color(tema::MAIL_ALT_METIN).align_x(Center));
+            alt = alt.push(text(ikinci).size(11).color(Color::WHITE).align_x(Center));
         }
         let govde = column![
             text("Sayın Yetkili,").size(12).color(tema::METIN),
@@ -590,11 +591,9 @@ impl Uygulama {
         .spacing(6);
         container(
             column![
-                container(bilesen::bosluk(0.0)).height(4).width(Fill).style(tema::mail_turkuaz),
                 container(ust).padding([16, 14]).width(Fill),
-                container(bilesen::bosluk(0.0)).height(1).width(Fill).style(tema::mail_tablo_satiri),
+                container(bilesen::bosluk(0.0)).height(1).width(Fill).style(tema::mail_cizgi),
                 container(govde).padding([12, 18]).width(Fill),
-                container(bilesen::bosluk(0.0)).height(2).width(Fill).style(tema::mail_turkuaz),
                 container(alt).padding([10, 14]).width(Fill).style(tema::mail_alt),
             ]
             .width(Fill),

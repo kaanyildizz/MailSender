@@ -76,16 +76,15 @@ pub fn kart(_: &Theme) -> container::Style {
 // ---------- Mail önizlemesi (mail şablonuyla aynı renkler) ----------
 
 pub const MAIL_LACIVERT: Color = color!(0x0B2545);
-pub const MAIL_TURKUAZ: Color = color!(0x00A6C8);
-pub const MAIL_ALT_METIN: Color = color!(0xC9D6E3);
+pub const MAIL_SIYAH: Color = Color::BLACK;
 
 pub fn mail_cerceve(_: &Theme) -> container::Style {
-    container::Style { background: Some(Color::WHITE.into()), border: kenar(color!(0xD5E0E8), 1.0, 6.0), ..Default::default() }
+    container::Style { background: Some(Color::WHITE.into()), border: kenar(color!(0xD4D4D4), 1.0, 0.0), ..Default::default() }
 }
 
-/// Mailin üstündeki ve alt bilginin üstündeki turkuaz çizgi.
-pub fn mail_turkuaz(_: &Theme) -> container::Style {
-    container::Style { background: Some(MAIL_TURKUAZ.into()), ..Default::default() }
+/// Üst bilgi ile mesaj arasındaki ince gri çizgi.
+pub fn mail_cizgi(_: &Theme) -> container::Style {
+    container::Style { background: Some(color!(0xD4D4D4).into()), ..Default::default() }
 }
 
 pub fn mail_alt(_: &Theme) -> container::Style {
@@ -97,7 +96,7 @@ pub fn mail_tablo_basi(_: &Theme) -> container::Style {
 }
 
 pub fn mail_tablo_satiri(_: &Theme) -> container::Style {
-    container::Style { background: Some(color!(0xE6EEF4).into()), border: Border { radius: 2.0.into(), ..Default::default() }, ..Default::default() }
+    container::Style { background: Some(color!(0xEEEEEE).into()), border: Border { radius: 2.0.into(), ..Default::default() }, ..Default::default() }
 }
 
 /// Kart içindeki gri zeminli kutu (logo önizlemesi).

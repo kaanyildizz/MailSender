@@ -7,11 +7,9 @@ MailSender, PostgreSQL veritabanındaki bir tabloyu, view'i veya bir SELECT sorg
 - Veritabanına **yalnızca okuma** yapılır; kurumun hiçbir tablosuna kayıt eklenmez veya değiştirilmez.
 - Kayıt başına ayrı mail gönderilmez: eşleşen tüm kayıtlar tek mailde gider.
 
-![Mailler sayfası](docs/ekran/mailler.png)
-
 ## Hızlı başlangıç
 
-1. [Releases](../../releases) sayfasından `MailSender-1.0.0.zip` dosyasını indirin ve sunucuda kalıcı bir klasöre açın.
+1. [Releases](../../releases) sayfasından `MailSender-1.0.0.zip` dosyasını indirin ve sunucuda kalıcı bir klasöre açın (ör. `D:\Uygulamalar\MailSender-1.0.0`).
 2. Veritabanı yöneticisinden yalnızca SELECT yetkisi olan bir kullanıcı isteyin ([KURULUM.md – Veritabanı kullanıcısı](docs/KURULUM.md#2-veritabanı-kullanıcısı)).
 3. `MailSender.exe`'yi çalıştırın (yönetici onayı ister). **Veritabanı**, **E-posta** ve **Kurum** sayfalarını doldurup **Kaydet**'e basın.
 4. **Mailler** sayfasında **Yeni mail** ile tabloyu, koşulları, alıcıları ve mail içeriğini girin. **Eşleşen kayıtları say** ve **Örnek mail gönder** ile deneyin.
@@ -19,14 +17,14 @@ MailSender, PostgreSQL veritabanındaki bir tabloyu, view'i veya bir SELECT sorg
 
 Ayrıntılar:
 
-- [Kurulum](docs/KURULUM.md): klasör, veritabanı kullanıcısı, ayarlar, servis, güncelleme ve kaldırma.
-- [Kullanım](docs/KULLANIM.md): mail tanımlama, mailin görünümü (önizleme, Excel, PDF), takip ve sorun giderme.
+- [Kurulum](docs/KURULUM.md): gereksinimler, klasör, veritabanı kullanıcısı, ayarlar, servis, kurulum sonrası kontrol, güncelleme ve kaldırma.
+- [Kullanım](docs/KULLANIM.md): mail tanımlama, mailin görünümü (tablo, Excel, PDF), takip, sık karşılaşılan sorunlar.
 
 ## Mail nasıl görünür
 
-Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, mesajda `{{tablo}}` yazdığınız yere (yazmazsanız "Bilgilerinize" gibi kapanış satırının üstüne) gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
+Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, yazdığınız mesajın altına gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
 
-![Örnek mail](docs/ekran/ornek_mail.png)
+Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır.
 
 İki gönderim türü vardır:
 
@@ -37,13 +35,7 @@ Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar
 
 **Loglar** sayfası her mailin son kontrolünü, koşula uyan kayıt sayısını, gönderilemeyen maillerin nedenini ve ne yapılması gerektiğini gösterir.
 
-![Loglar sayfası](docs/ekran/loglar.png)
-
-Ayar sayfaları geniş pencerede iki sütun (solda ayarlar, sağda test ve önizleme), dar pencerede tek sütun olur.
-
-| Kurum | E-posta | Servis |
-|---|---|---|
-| ![Kurum](docs/ekran/kurum.png) | ![E-posta](docs/ekran/eposta.png) | ![Servis](docs/ekran/servis.png) |
+Ayar penceresi boyutlandırılabilir: ayar sayfaları geniş pencerede iki sütun (solda ayarlar, sağda test, önizleme ve bilgi), dar pencerede tek sütun olur; Loglar sayfası pencerenin genişliğini kullanır.
 
 ## Güvenlik
 

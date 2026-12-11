@@ -41,15 +41,14 @@ pub fn yer_tutucular(metin: &str) -> Vec<String> {
 
 pub type Degerler = HashMap<String, Option<String>>;
 
-// Kurumsal renkler: koyu lacivert, turkuaz, beyaz.
+// Resmi yazışmaya uygun sade renkler: tek vurgu rengi koyu lacivert, gerisi
+// siyah, beyaz ve nötr gri.
 const LACIVERT: &str = "#0b2545";
-const TURKUAZ: &str = "#00a6c8";
-const ZEMIN: &str = "#eef2f6";
-const ZEBRA: &str = "#f2f7fa";
-const CIZGI: &str = "#d5e0e8";
-const YAZI: &str = "#1b2733";
-/// Mesajda tablonun yerini belirleyen yer tutucu.
-pub const TABLO_ALANI: &str = "tablo";
+const ZEMIN: &str = "#f4f4f4";
+const ZEBRA: &str = "#f6f6f6";
+const CIZGI: &str = "#d4d4d4";
+const YAZI: &str = "#1a1a1a";
+const SIYAH: &str = "#000000";
 
 /// Yer tutucuları doldurur. `kacis` her parçaya (sabit metin ve değer) uygulanır.
 fn doldur(metin: &str, d: &Degerler, kacis: fn(&str) -> String) -> String {
@@ -89,35 +88,6 @@ pub fn html_kacis(s: &str) -> String {
 
 pub fn doldur_metin(metin: &str, d: &Degerler) -> String {
     doldur(metin, d, ham)
-}
-
-/// Mesajı tablonun öncesi ve sonrası olarak ikiye ayırır.
-/// - `{{tablo}}` yazılmışsa tablo oraya gelir.
-/// - Yoksa ve mesaj en az üç paragrafsa, kısa son paragraf ("Bilgilerinize",
-///   "Saygılarımızla" gibi kapanış) tablonun altında kalır.
-/// - Aksi halde tablo mesajın sonuna gelir.
-pub fn govde_bolumleri(govde: &str) -> (String, String) {
-    let duz = govde.replace("\r\n", "\n");
-    let mut kalan = duz.as_str();
-    let mut once = String::new();
-    while let Some(b) = kalan.find("{{") {
-        let sonra = &kalan[b + 2..];
-        let Some(s) = sonra.find("}}") else { break };
-        if sonra[..s].trim() == TABLO_ALANI {
-            once.push_str(&kalan[..b]);
-            return (once, sonra[s + 2..].to_string());
-        }
-        once.push_str(&kalan[..b + 2 + s + 2]);
-        kalan = &sonra[s + 2..];
-    }
-    let paragraflar: Vec<&str> = duz.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect();
-    if paragraflar.len() >= 3 {
-        let son = paragraflar[paragraflar.len() - 1];
-        if son.chars().count() <= 60 {
-            return (paragraflar[..paragraflar.len() - 1].join("\n\n"), son.to_string());
-        }
-    }
-    (duz, String::new())
 }
 
 /// Gövde: boş satırla ayrılan bloklar paragraf, tek satır sonları <br>.
@@ -170,7 +140,7 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
          <td align=\"center\" style=\"padding:24px 12px;\">\
          <table role=\"presentation\" width=\"{genislik}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:{genislik}px;background-color:#ffffff;border:1px solid {CIZGI};\">"
     ));
-    h.push_str(&format!("<tr><td align=\"center\" style=\"border-top:5px solid {TURKUAZ};padding:24px 24px 16px 24px;\">"));
+    h.push_str(&format!("<tr><td align=\"center\" style=\"padding:24px 24px 16px 24px;\">"));
     if logo_var {
         h.push_str(&format!(
             "<img src=\"cid:{LOGO_CID}\" height=\"96\" alt=\"{}\" style=\"display:block;border:0;margin:0 auto 14px auto;max-height:96px;\">",
@@ -179,22 +149,22 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
     }
     if !kurum.bakanlik_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:16px;font-weight:bold;letter-spacing:0.5px;color:{LACIVERT};\">{}</div>",
+            "<div style=\"font-size:16px;font-weight:bold;letter-spacing:0.5px;color:{SIYAH};\">{}</div>",
             html_kacis(kurum.bakanlik_adi.trim())
         ));
     }
     if !kurum.mudurluk_adi.trim().is_empty() {
-        h.push_str(&format!("<div style=\"font-size:14px;margin-top:4px;color:{LACIVERT};\">{}</div>", html_kacis(kurum.mudurluk_adi.trim())));
+        h.push_str(&format!("<div style=\"font-size:14px;margin-top:4px;color:{SIYAH};\">{}</div>", html_kacis(kurum.mudurluk_adi.trim())));
     }
     if !kurum.kurum_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:13px;margin-top:4px;color:#4a5a6a;\">{}</div>",
+            "<div style=\"font-size:13px;margin-top:4px;color:{SIYAH};\">{}</div>",
             html_kacis(kurum.kurum_adi.trim())
         ));
     }
     if !kurum.uygulama_adi.trim().is_empty() {
         h.push_str(&format!(
-            "<div style=\"font-size:13px;font-weight:bold;color:{TURKUAZ};margin-top:10px;letter-spacing:1px;\">{}</div>",
+            "<div style=\"font-size:13px;font-weight:bold;color:{SIYAH};margin-top:10px;letter-spacing:1px;\">{}</div>",
             html_kacis(kurum.uygulama_adi.trim())
         ));
     }
@@ -203,7 +173,7 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
     h.push_str(icerik);
     h.push_str("</td></tr>");
     h.push_str(&format!(
-        "<tr><td align=\"center\" style=\"background-color:{LACIVERT};border-top:3px solid {TURKUAZ};padding:14px 32px;font-size:12px;line-height:18px;color:#c9d6e3;\">{}{}</td></tr>",
+        "<tr><td align=\"center\" style=\"background-color:{LACIVERT};padding:14px 32px;font-size:12px;line-height:18px;color:#ffffff;\">{}{}</td></tr>",
         html_kacis(&alt1),
         if alt2.is_empty() { String::new() } else { format!("<br>{}", html_kacis(&alt2)) }
     ));
@@ -328,7 +298,7 @@ fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> String {
     };
     for s in sutunlar {
         ic.push_str(&format!(
-            "<th align=\"{}\" style=\"background-color:{LACIVERT};color:#ffffff;padding:6px 8px;border:1px solid {LACIVERT};border-bottom:2px solid {TURKUAZ};font-weight:bold;white-space:nowrap;\">{}</th>",
+            "<th align=\"{}\" style=\"background-color:{LACIVERT};color:#ffffff;padding:6px 8px;border:1px solid {LACIVERT};font-weight:bold;white-space:nowrap;\">{}</th>",
             hucre_stili(s).0,
             html_kacis(&s.baslik)
         ));
@@ -468,24 +438,23 @@ pub fn olustur_liste(
 
     let not = not.trim_end().to_string();
     let tablo_blogu = match &tablo {
-        None => "<p style=\"margin:0 0 14px 0;color:#4a5a6a;\">Koşula uyan kayıt bulunmamaktadır.</p>".to_string(),
+        None => "<p style=\"margin:0 0 14px 0;color:#333333;\">Koşula uyan kayıt bulunmamaktadır.</p>".to_string(),
         Some(t) if !not.is_empty() => format!(
-            "{t}<p style=\"margin:-8px 0 14px 0;font-size:11px;line-height:15px;color:#6b7b8b;\">{}</p>",
+            "{t}<p style=\"margin:-8px 0 14px 0;font-size:11px;line-height:15px;color:#555555;\">{}</p>",
             html_kacis(&not)
         ),
         Some(t) => t.clone(),
     };
-    let (once, sonra) = govde_bolumleri(&kural.govde);
-    let mut ic = govde_html(&once, &ozel);
+    // Tablo mesaj metninin altına gelir.
+    let mut ic = govde_html(&kural.govde, &ozel);
     ic.push_str(&tablo_blogu);
-    ic.push_str(&govde_html(&sonra, &ozel));
     let genislik = if sutunlar.len() > 4 { 960 } else { 700 };
     let html = cerceve(kurum, &konu, logo.is_some(), genislik, &ic);
 
     let mut m = metin_basi(kurum);
-    let once_metin = doldur_metin(&once, &ozel);
-    if !once_metin.trim().is_empty() {
-        m.push_str(once_metin.trim());
+    let govde_metin = doldur_metin(&kural.govde, &ozel);
+    if !govde_metin.trim().is_empty() {
+        m.push_str(govde_metin.trim());
         m.push_str("\n\n");
     }
     if n == 0 {
@@ -500,10 +469,6 @@ pub fn olustur_liste(
     }
     if !not.is_empty() {
         m.push_str(&format!("\n{not}\n"));
-    }
-    let sonra_metin = doldur_metin(&sonra, &ozel);
-    if !sonra_metin.trim().is_empty() {
-        m.push_str(&format!("\n{}\n", sonra_metin.trim()));
     }
     m.push_str(&metin_sonu(kurum));
     Icerik { konu, html, metin: m, ekler }
@@ -615,22 +580,16 @@ mod testler {
     }
 
     #[test]
-    fn tablonun_yeri() {
-        let (o, s) = govde_bolumleri("Sayın Yetkili,\n\nEkte belirtilen yapılar.\n\nBilgilerinize");
-        assert_eq!((o.as_str(), s.as_str()), ("Sayın Yetkili,\n\nEkte belirtilen yapılar.", "Bilgilerinize"));
-        let (o, s) = govde_bolumleri("Merhaba {{tarih}}\n{{ tablo }}\nSaygılarımızla");
-        assert_eq!((o.as_str(), s.as_str()), ("Merhaba {{tarih}}\n", "\nSaygılarımızla"));
-        let (o, s) = govde_bolumleri("Sayın Yetkili,\n\nListe aşağıdadır.");
-        assert_eq!((o.as_str(), s.as_str()), ("Sayın Yetkili,\n\nListe aşağıdadır.", ""));
-
+    fn tablo_metnin_altinda_ve_renkler_sade() {
         let kural = Kural { govde: "Sayın Yetkili,\n\nEkte belirtilen yapılar.\n\nBilgilerinize".into(), ..Kural::default() };
         let sutunlar = vec![Sutun { kolon: "a".into(), baslik: "A".into(), bicim: Bicim::Metin }];
         let mut d = Degerler::new();
         d.insert("a".into(), Some("deger".into()));
         let i = olustur_liste(&Kurum::default(), &kural, &sutunlar, &[&d], None, 20 * 1024 * 1024);
-        let (ek, tablo, kapanis) = (i.html.find("Ekte belirtilen").unwrap(), i.html.find(">deger<").unwrap(), i.html.find("Bilgilerinize").unwrap());
-        assert!(ek < tablo && tablo < kapanis, "tablo mesajın ortasında olmalı");
-        let (ek, tablo, kapanis) = (i.metin.find("Ekte belirtilen").unwrap(), i.metin.find("A: deger").unwrap(), i.metin.find("Bilgilerinize").unwrap());
-        assert!(ek < tablo && tablo < kapanis, "düz metinde de aynı sıra");
+        let (kapanis, tablo) = (i.html.find("Bilgilerinize").unwrap(), i.html.find(">deger<").unwrap());
+        assert!(kapanis < tablo, "tablo mesajın altında olmalı");
+        let (kapanis, tablo) = (i.metin.find("Bilgilerinize").unwrap(), i.metin.find("A: deger").unwrap());
+        assert!(kapanis < tablo, "düz metinde de aynı sıra");
+        assert!(!i.html.to_lowercase().contains("#00a6c8"), "turkuaz kalmamalı");
     }
 }
