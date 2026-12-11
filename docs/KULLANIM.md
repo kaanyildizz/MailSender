@@ -26,6 +26,15 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
    - Geçersiz adresler atlanır ve Loglar sayfasında belirtilir.
 6. **Mail içeriği**:
    - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
+   - **Tablonun yeri**: kayıt tablosu mesajda `{{tablo}}` yazdığınız yere gelir. Yazmazsanız ve mesaj en az üç paragrafsa, "Bilgilerinize" veya "Saygılarımızla" gibi kısa son paragraf tablonun altında kalır; aksi halde tablo mesajın sonuna gelir. Örnek:
+     ```
+     Sayın Yetkili,
+
+     Ekte belirtilen yapılara ait ruhsatlar 6 ay sonra pasife geçecektir.
+
+     Bilgilerinize
+     ```
+     Bu mesajda tablo ikinci paragrafın altına, "Bilgilerinize" satırının üstüne gelir.
    - **Mailde gösterilecek kolonlar**: tablonun 100 kolonu olsa da yalnızca seçtikleriniz, seçtiğiniz sırada ve isterseniz kendi başlığınızla gösterilir. Seçim yoksa tüm kolonlar gösterilir.
    - **Mailde gösterilecek kayıt sayısı** (varsayılan 20): mailin içindeki tabloda en fazla bu kadar kayıt görünür; tamamı eklerdedir. Bkz. bölüm 2.
    - Tarihler `GG.AA.YYYY`, tarih-saatler `GG.AA.YYYY SS:DD`, evet/hayır değerleri `Evet/Hayır` olarak yazılır.
@@ -49,9 +58,10 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
 
 Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı mail gönderilmez. Binlerce kaydı mailin içine koymak hem okunmaz hem de mail şablonunu bozar. Bu yüzden:
 
-- Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** (varsayılan 20, en fazla 200) kadar kayıt görünür. Kayıt sayısı bunu aşmıyorsa tamamı tabloda yer alır.
-- Aşıyorsa mailde önce şu not, altında ilk kayıtların önizlemesi yer alır:
-  > Toplam 1.250 adet kayıt bulunmaktadır. İlk 20 kaydın önizlemesi aşağıdaki gibidir. Tüm kayıtları ekteki Excel veya PDF dosyasından görüntüleyebilirsiniz.
+- Mail koyu lacivert, turkuaz ve beyaz renklerdedir. Kayıtlar sıkı, kolay okunur bir tabloda gösterilir; tablo içeriği kadar geniştir.
+- Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** (varsayılan 20, en fazla 200) kadar kayıt görünür. Kayıt sayısı bunu aşmıyorsa tamamı tabloda yer alır ve ayrıca bir not yazılmaz.
+- Aşıyorsa tablonun hemen altında küçük bir not çıkar:
+  > Tabloda 1.250 kaydın ilk 20 tanesi gösterilmektedir. Tüm kayıtlar ekteki Excel ve PDF dosyalarındadır.
 - Kayıt sayısı ne olursa olsun, tüm kayıtlar **her zaman** iki ek dosya olarak gönderilir:
   - **Excel (.xlsx)**: başlık satırı sabit ve filtreli; tarihler tarih, sayılar sayı olarak yazılır, sıralanabilir. İkinci sayfada kurum, liste adı, oluşturulma zamanı ve kayıt sayısı vardır.
   - **PDF**: yatay A4, ilk sayfada logo ve başlık, her sayfada kolon başlıkları ve sayfa numarası. Okunabilirlik için en fazla **5.000** kayıt içerir; daha fazlasında hem PDF'te hem mailde "tamamı Excel dosyasındadır" yazar.

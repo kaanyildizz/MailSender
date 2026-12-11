@@ -2,9 +2,9 @@
 
 use iced::{
     Alignment::Center,
-    Length::{Fill, Shrink},
+    Length::{Fill, FillPortion, Shrink},
     Task,
-    widget::{column, container, image, row, scrollable, text, text_input, toggler},
+    widget::{Column, column, container, image, responsive, row, scrollable, text, text_input, toggler},
 };
 
 use super::{
@@ -204,13 +204,49 @@ fn sonuc<'a, T>(d: &'a Option<Yukleme<T>>, basari: impl Fn(&'a T) -> String) -> 
     }
 }
 
-/// Sayfa gövdesi: kaydırılabilir, ortalanmamış, en fazla 900 px.
-pub fn sayfa<'a>(govde: iced::widget::Column<'a, Mesaj>) -> Oge<'a, Mesaj> {
-    scrollable(container(govde.spacing(16)).padding(bilesen::ic_bosluk(20.0, 28.0, 28.0, 28.0)).max_width(900))
+/// Sayfa içeriği bu genişliğe (piksel) kadar büyür; daha geniş ekranda satırlar
+/// okunaksız uzamasın diye burada durur.
+pub const AZAMI_GENISLIK: f32 = 1480.0;
+/// Ayar sayfaları bu genişlikten itibaren iki sütun olur.
+const IKI_SUTUN_ESIGI: f32 = 1060.0;
+
+/// Sayfa gövdesi: kaydırılabilir, pencere genişliğini kullanır.
+pub fn sayfa<'a>(govde: Column<'a, Mesaj>) -> Oge<'a, Mesaj> {
+    scrollable(container(govde.spacing(16)).padding(bilesen::ic_bosluk(20.0, 28.0, 28.0, 28.0)).max_width(AZAMI_GENISLIK))
         .height(Fill)
         .width(Fill)
         .style(tema::kaydirma)
         .into()
+}
+
+/// İki sütunlu sayfanın parçaları: üstte tam genişlik (uyarılar), solda ana
+/// ayarlar, sağda test, önizleme ve bilgi kartları.
+pub struct Parcalar<'a> {
+    pub ust: Vec<Oge<'a, Mesaj>>,
+    pub sol: Vec<Oge<'a, Mesaj>>,
+    pub sag: Vec<Oge<'a, Mesaj>>,
+}
+
+/// Geniş pencerede iki sütun, dar pencerede tek sütun. Pencere boyutu
+/// değiştikçe düzen yeniden kurulur.
+pub fn iki_sutunlu<'a>(uret: impl Fn() -> Parcalar<'a> + 'a) -> Oge<'a, Mesaj> {
+    responsive(move |boyut| {
+        let p = uret();
+        let mut govde = Column::with_children(p.ust).spacing(16);
+        if boyut.width >= IKI_SUTUN_ESIGI {
+            govde = govde.push(
+                row![
+                    Column::with_children(p.sol).spacing(16).width(FillPortion(3)),
+                    Column::with_children(p.sag).spacing(16).width(FillPortion(2)),
+                ]
+                .spacing(20),
+            );
+        } else {
+            govde = govde.extend(p.sol).extend(p.sag);
+        }
+        sayfa(govde)
+    })
+    .into()
 }
 
 pub fn eksik_seridi<'a>(eksikler: Vec<&'static str>) -> Option<Oge<'a, Mesaj>> {
@@ -278,11 +314,12 @@ impl Uygulama {
     }
 
     pub(super) fn veritabani_sayfasi(&self) -> Oge<'_, Mesaj> {
+        iki_sutunlu(move || self.veritabani_parcalari())
+    }
+
+    fn veritabani_parcalari(&self) -> Parcalar<'_> {
         let v = &self.yap.veritabani;
-        let mut govde = column![];
-        if let Some(s) = eksik_seridi(vt_eksikleri(&self.yap)) {
-            govde = govde.push(s);
-        }
+        let ust: Vec<Oge<'_, Mesaj>> = eksik_seridi(vt_eksikleri(&self.yap)).into_iter().collect();
         let baglanti = column![
             row![
                 alan("Sunucu", Some("Veritabanı sunucusunun IP adresi veya adı."), girdi("Ör. 10.0.0.5", &v.sunucu, AyarMesaji::VtSunucu)),
@@ -323,22 +360,26 @@ impl Uygulama {
                 "Bu kullanıcı süper kullanıcı (superuser). Uygulama yalnızca okuma yapsa da, sadece gerekli tablolarda SELECT yetkisi olan ayrı bir kullanıcı kullanmanız önerilir.",
             ));
         }
-        govde = govde
-            .push(kart("Bağlantı", Some("Kurumun PostgreSQL veritabanı."), None, baglanti))
-            .push(kart("Test", None, None, test_kolonu))
-            .push(bilesen::serit(
+        Parcalar {
+            ust,
+            sol: vec![kart("Bağlantı", Some("Kurumun PostgreSQL veritabanı."), None, baglanti)],
+            sag: vec![
+                kart("Test", None, None, test_kolonu),
+                bilesen::serit(
                 Tur::Bilgi,
                 "Uygulama bu veritabanında yalnızca okuma yapar: her sorgu salt okunur bir işlem içinde çalışır, koşul değerleri sorguya parametre olarak gönderilir. Gönderim kayıtları programın kendi klasöründe tutulur.",
-            ));
-        sayfa(govde)
+            ),
+            ],
+        }
     }
 
     pub(super) fn eposta_sayfasi(&self) -> Oge<'_, Mesaj> {
+        iki_sutunlu(move || self.eposta_parcalari())
+    }
+
+    fn eposta_parcalari(&self) -> Parcalar<'_> {
         let s = &self.yap.smtp;
-        let mut govde = column![];
-        if let Some(e) = eksik_seridi(smtp_eksikleri(&self.yap)) {
-            govde = govde.push(e);
-        }
+        let ust: Vec<Oge<'_, Mesaj>> = eksik_seridi(smtp_eksikleri(&self.yap)).into_iter().collect();
 
         let mut sunucu = column![
             row![
@@ -417,34 +458,37 @@ impl Uygulama {
         .spacing(14);
 
         let deneniyor = matches!(self.smtp_testi, Some(Yukleme::Yukleniyor));
-        let test = row![
-            container(alan(
+        let test = column![
+            alan(
                 "Test adresi",
                 Some("Test maili ve Mailler sayfasındaki \"Örnek mail gönder\" düğmesi bu adrese gönderir."),
                 girdi("Ör. adiniz@kurum.gov.tr", &s.test_alicisi, AyarMesaji::SmTestAlici)
-            ))
-            .width(360),
-            column![
-                bilesen::bosluk(19.0),
+            ),
+            row![
                 bilesen::ikincil_dugme(
                     if deneniyor { "Gönderiliyor…" } else { "Test maili gönder" },
                     Some(ikon::GONDER),
                     (!deneniyor).then_some(Mesaj::SmtpTest)
-                )
-            ],
-            column![bilesen::bosluk(27.0), sonuc(&self.smtp_testi, |a| format!("Test maili {a} adresine gönderildi."))].width(Fill),
+                ),
+                container(sonuc(&self.smtp_testi, |a| format!("Test maili {a} adresine gönderildi."))).width(Fill),
+            ]
+            .spacing(14)
+            .align_y(Center),
         ]
         .spacing(14);
 
-        govde = govde
-            .push(kart("Sunucu", None, None, sunucu))
-            .push(kart("Kimlik doğrulama", None, None, kimlik))
-            .push(kart("Gönderen", None, None, gonderen))
-            .push(kart("Test", Some("Kaydetmeden önce ayarları deneyebilirsiniz."), None, test));
-        sayfa(govde)
+        Parcalar {
+            ust,
+            sol: vec![kart("Sunucu", None, None, sunucu), kart("Kimlik doğrulama", None, None, kimlik)],
+            sag: vec![kart("Gönderen", None, None, gonderen), kart("Test", Some("Kaydetmeden önce ayarları deneyebilirsiniz."), None, test)],
+        }
     }
 
     pub(super) fn kurum_sayfasi(&self) -> Oge<'_, Mesaj> {
+        iki_sutunlu(move || self.kurum_parcalari())
+    }
+
+    fn kurum_parcalari(&self) -> Parcalar<'_> {
         let k = &self.yap.kurum;
         let bilgiler = column![
             alan("Bakanlık", None, girdi("Ör. Çevre, Şehircilik ve İklim Değişikliği Bakanlığı", &k.bakanlik_adi, AyarMesaji::Bakanlik)),
@@ -482,16 +526,82 @@ impl Uygulama {
         .spacing(16)
         .align_y(Center);
 
-        let govde = column![
-            kart("Kurum bilgileri", Some("Mailin üst bilgisinde, PDF ve Excel eklerinde görünür. Boş bırakılan satırlar gösterilmez."), None, bilgiler),
-            kart(
-                "Logo",
-                None,
-                Some(bilesen::soru("Seçilen dosya programın klasörüne logo.png veya logo.jpg olarak hemen kopyalanır; varsa eskisinin üzerine yazılır. Mail ve PDF'te bu kopya kullanılır.")),
-                logo
-            ),
+        Parcalar {
+            ust: Vec::new(),
+            sol: vec![
+                kart("Kurum bilgileri", Some("Mailin üst bilgisinde, PDF ve Excel eklerinde görünür. Boş bırakılan satırlar gösterilmez."), None, bilgiler),
+                kart(
+                    "Logo",
+                    None,
+                    Some(bilesen::soru("Seçilen dosya programın klasörüne logo.png veya logo.jpg olarak hemen kopyalanır; varsa eskisinin üzerine yazılır. Mail ve PDF'te bu kopya kullanılır.")),
+                    logo
+                ),
+            ],
+            sag: vec![kart("Mailde görünüm", Some("Mailin üst ve alt bilgisi bu bilgilerle böyle görünür."), None, self.mail_onizlemesi())],
+        }
+    }
+
+    /// Kurum bilgilerinin mailde nasıl görüneceğinin küçük önizlemesi
+    /// (mail şablonunun lacivert-turkuaz renkleriyle).
+    fn mail_onizlemesi(&self) -> Oge<'_, Mesaj> {
+        let k = &self.yap.kurum;
+        let mut ust = column![].spacing(3).align_x(Center).width(Fill);
+        if let Some((ad, Some(h))) = &self.logo_onizleme
+            && *ad == k.logo_dosyasi.trim()
+        {
+            ust = ust.push(image(h.clone()).height(48).width(Shrink));
+            ust = ust.push(bilesen::bosluk(6.0));
+        }
+        let satirlar = [
+            (k.bakanlik_adi.trim(), 15, true, tema::MAIL_LACIVERT),
+            (k.mudurluk_adi.trim(), 13, false, tema::MAIL_LACIVERT),
+            (k.kurum_adi.trim(), 12, false, tema::IKINCIL),
         ];
-        sayfa(govde)
+        let mut bos = true;
+        for (metin, boyut, kalin, renk) in satirlar {
+            if !metin.is_empty() {
+                bos = false;
+                let t = text(metin).size(boyut).color(renk).align_x(Center);
+                ust = ust.push(if kalin { t.font(KALIN) } else { t });
+            }
+        }
+        if !k.uygulama_adi.trim().is_empty() {
+            ust = ust.push(bilesen::bosluk(4.0));
+            ust = ust.push(text(k.uygulama_adi.trim()).size(12).font(KALIN).color(tema::MAIL_TURKUAZ));
+        }
+        if bos && k.uygulama_adi.trim().is_empty() {
+            ust = ust.push(bilesen::aciklama("Kurum bilgilerini doldurdukça burada görünür."));
+        }
+        let uygulama = if k.uygulama_adi.trim().is_empty() { "MailSender" } else { k.uygulama_adi.trim() };
+        let ikinci = [k.bakanlik_adi.trim(), k.mudurluk_adi.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" - ");
+        let mut alt = column![text(format!("Bu e-posta {uygulama} tarafından gönderilmektedir. Lütfen yanıtlamayınız.")).size(11).color(tema::MAIL_ALT_METIN).align_x(Center)]
+            .spacing(2)
+            .align_x(Center)
+            .width(Fill);
+        if !ikinci.is_empty() {
+            alt = alt.push(text(ikinci).size(11).color(tema::MAIL_ALT_METIN).align_x(Center));
+        }
+        let govde = column![
+            text("Sayın Yetkili,").size(12).color(tema::METIN),
+            container(bilesen::bosluk(0.0)).height(8).width(Fill).style(tema::mail_tablo_basi),
+            container(bilesen::bosluk(0.0)).height(6).width(Fill).style(tema::mail_tablo_satiri),
+            container(bilesen::bosluk(0.0)).height(6).width(Fill).style(tema::mail_tablo_satiri),
+        ]
+        .spacing(6);
+        container(
+            column![
+                container(bilesen::bosluk(0.0)).height(4).width(Fill).style(tema::mail_turkuaz),
+                container(ust).padding([16, 14]).width(Fill),
+                container(bilesen::bosluk(0.0)).height(1).width(Fill).style(tema::mail_tablo_satiri),
+                container(govde).padding([12, 18]).width(Fill),
+                container(bilesen::bosluk(0.0)).height(2).width(Fill).style(tema::mail_turkuaz),
+                container(alt).padding([10, 14]).width(Fill).style(tema::mail_alt),
+            ]
+            .width(Fill),
+        )
+        .style(tema::mail_cerceve)
+        .width(Fill)
+        .into()
     }
 }
 

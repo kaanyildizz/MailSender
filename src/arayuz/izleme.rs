@@ -10,7 +10,7 @@ use windows_service::service::ServiceState;
 
 use super::{
     Mesaj, Onay, Uygulama, Yukleme,
-    ayarlar::{AyarMesaji, eksik_seridi, sayfa, servis_eksikleri},
+    ayarlar::{AyarMesaji, Parcalar, eksik_seridi, iki_sutunlu, sayfa, servis_eksikleri},
     bilesen::{self, Oge, alan, kart},
     ikon,
     tema::{self, KALIN, Tur},
@@ -200,6 +200,10 @@ impl Uygulama {
     }
 
     pub(super) fn servis_sayfasi(&self) -> Oge<'_, Mesaj> {
+        iki_sutunlu(move || self.servis_parcalari())
+    }
+
+    fn servis_parcalari(&self) -> Parcalar<'_> {
         let durum = match &self.servis {
             Some(Ok(d)) => Ok(*d),
             Some(Err(e)) => Err(e.as_str()),
@@ -283,26 +287,36 @@ impl Uygulama {
         .spacing(16);
 
         let dizin = crate::exe_dizini().map(|d| d.display().to_string()).unwrap_or_default();
-        let dosyalar = row![
-            column![
-                text(dizin).size(13).font(tema::MONO).color(tema::METIN),
-                bilesen::aciklama("Ayarlar: config.toml  ·  Loglar: logs\\  ·  Gönderim kayıtları: veri\\mailsender.db"),
-            ]
-            .spacing(4)
-            .width(Fill),
+        // Yol uzun olabilir: düğme altta, yol kartın tüm genişliğini kullanır.
+        let dosyalar = column![
+            text(dizin).size(13).font(tema::MONO).color(tema::METIN),
+            bilesen::aciklama("Ayarlar: config.toml  ·  Loglar: logs\\  ·  Gönderim kayıtları: veri\\mailsender.db"),
             bilesen::ikincil_dugme("Klasörü aç", Some(ikon::KLASOR), Some(Mesaj::KlasoruAc)),
         ]
-        .spacing(14)
-        .align_y(Center);
+        .spacing(10);
 
-        let mut govde = column![kart("Durum", None, None, ust)];
-        if let Some(e) = eksik_seridi(servis_eksikleri(&self.yap)) {
-            govde = govde.push(e);
+        let aktif = self.kayitli.kurallar.iter().filter(|k| k.aktif).count();
+        let nasil = column![
+            bilesen::aciklama(format!(
+                "Servis her {} saniyede bir veritabanını okur. Şu an {} mail tanımı var, {} tanesi aktif.",
+                s.yoklama_araligi_sn,
+                self.kayitli.kurallar.len(),
+                aktif
+            )),
+            bilesen::aciklama("Koşula uyan kayıtlar her mail tanımı için tek bir mailde tablo olarak gider; kayıtların tamamı Excel ve PDF olarak eklenir."),
+            bilesen::aciklama("Veritabanına yalnızca okuma yapılır. Hangi kayıt için mail gittiği programın kendi klasöründe tutulur; aynı kayıt aynı mailde ikinci kez listelenmez."),
+            bilesen::aciklama("Gönderilemeyen maillerin nedeni ve ne yapılması gerektiği Loglar sayfasında yazar."),
+        ]
+        .spacing(10);
+
+        Parcalar {
+            ust: eksik_seridi(servis_eksikleri(&self.yap)).into_iter().collect(),
+            sol: vec![
+                kart("Durum", None, None, ust),
+                kart("Çalışma", Some("Kaydettikten sonra servis yeni değerlerle çalışır."), None, calisma),
+            ],
+            sag: vec![kart("Dosyalar", None, None, dosyalar), kart("Nasıl çalışır", None, None, nasil)],
         }
-        sayfa(govde.extend([
-            kart("Çalışma", Some("Kaydettikten sonra servis yeni değerlerle çalışır."), None, calisma),
-            kart("Dosyalar", None, None, dosyalar),
-        ]))
     }
 
     pub(super) fn gecmis_sayfasi(&self) -> Oge<'_, Mesaj> {

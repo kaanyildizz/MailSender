@@ -685,7 +685,7 @@ impl Uygulama {
 
     fn icerik_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
         let kolonlar = self.kolonlar(k);
-        let yer_tutucu_ipucu = "{{kayit_sayisi}} listedeki kayıt sayısıyla, {{tarih}} bugünün tarihiyle değiştirilir. Kayıtların bilgileri maildeki tabloda ve ekteki Excel ve PDF dosyalarında yer alır.";
+        let yer_tutucu_ipucu = "{{kayit_sayisi}} listedeki kayıt sayısıyla, {{tarih}} bugünün tarihiyle değiştirilir. Kayıt tablosu mesajda {{tablo}} yazdığınız yere gelir; yazmazsanız \"Bilgilerinize\" gibi kısa kapanış satırının üstüne, kapanış yoksa mesajın sonuna gelir. Kayıtların tamamı ekteki Excel ve PDF dosyalarındadır.";
         let mut icerik = column![
             alan("Konu", Some(yer_tutucu_ipucu), girdi("{{kayit_sayisi}} kayıt - {{tarih}}", &k.konu, KuralMesaji::Konu)),
             alan(
@@ -707,19 +707,19 @@ impl Uygulama {
         kullanilan.extend(crate::sablon::yer_tutucular(&k.govde));
         let mut gecersiz: Vec<String> = Vec::new();
         for a in kullanilan {
-            let var = a == "kayit_sayisi" || a == "tarih";
+            let var = a == "kayit_sayisi" || a == "tarih" || a == crate::sablon::TABLO_ALANI;
             if !var && !gecersiz.contains(&a) {
                 gecersiz.push(a);
             }
         }
         if !gecersiz.is_empty() {
             let adlar = gecersiz.iter().map(|a| format!("{{{{{a}}}}}")).collect::<Vec<_>>().join(", ");
-            let metin = format!("{adlar} mailde boş kalır. Konu ve mesajda yalnızca {{{{kayit_sayisi}}}} ve {{{{tarih}}}} kullanılabilir; kayıtların bilgileri maildeki tabloda ve ekteki Excel ve PDF dosyalarında yer alır. Gösterilecek kolonları aşağıdan seçin.");
+            let metin = format!("{adlar} mailde boş kalır. Konu ve mesajda yalnızca {{{{kayit_sayisi}}}}, {{{{tarih}}}} ve (mesajda) {{{{tablo}}}} kullanılabilir; kayıtların bilgileri maildeki tabloda ve ekteki Excel ve PDF dosyalarında yer alır. Gösterilecek kolonları aşağıdan seçin.");
             icerik = icerik.push(bilesen::serit(Tur::Uyari, metin));
         }
 
         // Eklenebilir alanlar
-        let alanlar: Vec<String> = vec!["kayit_sayisi".into(), "tarih".into()];
+        let alanlar: Vec<String> = vec!["kayit_sayisi".into(), "tarih".into(), crate::sablon::TABLO_ALANI.into()];
         {
             let mut cipler = row![text("Ekle:").size(12).color(tema::SOLUK)].spacing(6).align_y(Center);
             for a in alanlar {

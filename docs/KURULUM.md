@@ -53,7 +53,7 @@ Süper kullanıcı (ör. `postgres`) ile bağlanırsanız Veritabanı sayfası b
 
 `MailSender.exe`'ye çift tıklayın. Windows yönetici onayı ister; program servisi yönettiği ve ayar dosyasını kilitlediği için yönetici yetkisi gerekir.
 
-Soldaki menüden sayfalar arasında geçin. Değişiklikler sağ üstteki **Kaydet** ile kaydedilir. Kaydedilmemiş değişiklik varsa düğmenin yanında turuncu bir uyarı görünür; pencereyi kapatırken de sorulur. Alanların yanındaki **?** işaretinin üzerine gelince açıklama çıkar.
+Soldaki menüden sayfalar arasında geçin. Pencere genişken ayar sayfaları iki sütun olur (solda ayarlar, sağda test, önizleme ve bilgi); pencereyi daralttığınızda tek sütuna geçer. **Kurum** sayfasının sağındaki **Mailde görünüm** kartı, girdiğiniz bilgilerin mailin üst ve alt bilgisinde nasıl görüneceğini gösterir. Değişiklikler sağ üstteki **Kaydet** ile kaydedilir. Kaydedilmemiş değişiklik varsa düğmenin yanında turuncu bir uyarı görünür; pencereyi kapatırken de sorulur. Alanların yanındaki **?** işaretinin üzerine gelince açıklama çıkar.
 
 ### Veritabanı
 

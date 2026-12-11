@@ -259,8 +259,6 @@ pub struct Sayim {
     pub kosullar: Vec<(String, i64)>,
 }
 
-/// Liste maillerinde gövde ve konuda kullanılabilen özel alanlar.
-pub const LISTE_ALANLARI: [&str; 2] = ["kayit_sayisi", "tarih"];
 
 /// Kuralın kullandığı kolonlar. `tum`: kolon seçilmediğinde gösterilecek kolonlar.
 pub fn kullanilan_kolonlar(k: &Kural, tum: &[String]) -> Vec<String> {

@@ -22,10 +22,11 @@ const YAZI_NORMAL: &[u8] = include_bytes!("../varliklar/yazitipi/DejaVuSans.ttf"
 const YAZI_KALIN: &[u8] = include_bytes!("../varliklar/yazitipi/DejaVuSans-Bold.ttf");
 
 /// Mailin ana rengiyle aynı (başlık satırı).
-const YESIL: (u8, u8, u8) = (0x2e, 0x6b, 0x34);
-const ZEBRA: (u8, u8, u8) = (0xf4, 0xf8, 0xf4);
-const CIZGI: (u8, u8, u8) = (0xdd, 0xe2, 0xdf);
-const YAZI: (u8, u8, u8) = (0x22, 0x22, 0x22);
+const LACIVERT: (u8, u8, u8) = (0x0b, 0x25, 0x45);
+const TURKUAZ: (u8, u8, u8) = (0x00, 0xa6, 0xc8);
+const ZEBRA: (u8, u8, u8) = (0xf2, 0xf7, 0xfa);
+const CIZGI: (u8, u8, u8) = (0xd5, 0xe0, 0xe8);
+const YAZI: (u8, u8, u8) = (0x1b, 0x27, 0x33);
 const SOLUK: (u8, u8, u8) = (0x66, 0x66, 0x66);
 
 #[derive(Debug, Clone)]
@@ -158,9 +159,9 @@ pub fn excel(r: &Rapor) -> Result<Vec<u8>> {
     let baslik_f = Format::new()
         .set_bold()
         .set_font_color(Color::White)
-        .set_background_color(renk(YESIL))
+        .set_background_color(renk(LACIVERT))
         .set_border(FormatBorder::Thin)
-        .set_border_color(renk(YESIL))
+        .set_border_color(renk(LACIVERT))
         .set_align(FormatAlign::VerticalCenter)
         .set_text_wrap();
     let hucre_f = Format::new().set_border(FormatBorder::Thin).set_border_color(renk(CIZGI)).set_align(FormatAlign::Top);
@@ -520,12 +521,12 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
                 ozet.push_str(&format!("   ·   {n} Kayıtların tamamı Excel dosyasındadır."));
             }
             s.draw_text(Point::from_xy(x, ty), f_normal.clone(), 8.5, &ozet, false, TextDirection::Auto);
-            kutu(&mut s, KENAR, y + ust_y - 10.0, alan, 1.5, YESIL);
+            kutu(&mut s, KENAR, y + ust_y - 10.0, alan, 1.5, TURKUAZ);
             y += ust_y;
         }
 
         // Başlık satırı (her sayfada)
-        kutu(&mut s, KENAR, y, alan, baslik_y, YESIL);
+        kutu(&mut s, KENAR, y, alan, baslik_y, LACIVERT);
         s.set_fill(Some(dolgu((255, 255, 255))));
         for (c, satirlar_) in baslik_hucreleri.iter().enumerate() {
             for (li, metin) in satirlar_.iter().enumerate() {

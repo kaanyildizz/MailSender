@@ -649,7 +649,8 @@ mod goruntu {
     fn cek(u: &Uygulama, ad: &str, boy: f32, cikti: &Path) {
         let yol = cikti.join(format!("{ad}.png"));
         let ayar = iced::Settings { default_font: tema::YAZI, ..iced::Settings::default() };
-        let mut s = iced_test::Simulator::with_size(ayar, (1320.0, boy), u.gorunum());
+        let genislik = std::env::var("MS_GORUNTU_GENISLIK").ok().and_then(|g| g.parse().ok()).unwrap_or(1320.0);
+        let mut s = iced_test::Simulator::with_size(ayar, (genislik, boy), u.gorunum());
         let resim = s.snapshot(&tema::tema()).expect("görüntü");
         for d in std::fs::read_dir(cikti).unwrap().flatten() {
             if d.file_name().to_string_lossy().starts_with(&format!("{ad}-")) {

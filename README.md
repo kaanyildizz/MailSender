@@ -24,11 +24,9 @@ Ayrıntılar:
 
 ## Mail nasıl görünür
 
-Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa mailde "Toplam N adet kayıt bulunmaktadır. İlk 20 kaydın önizlemesi aşağıdaki gibidir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
+Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, mesajda `{{tablo}}` yazdığınız yere (yazmazsanız "Bilgilerinize" gibi kapanış satırının üstüne) gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
 
-| Mail | PDF eki |
-|---|---|
-| ![Örnek mail](docs/ekran/ornek_mail.png) | ![Örnek PDF](docs/ekran/ornek_pdf.png) |
+![Örnek mail](docs/ekran/ornek_mail.png)
 
 İki gönderim türü vardır:
 
@@ -40,6 +38,12 @@ Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar
 **Loglar** sayfası her mailin son kontrolünü, koşula uyan kayıt sayısını, gönderilemeyen maillerin nedenini ve ne yapılması gerektiğini gösterir.
 
 ![Loglar sayfası](docs/ekran/loglar.png)
+
+Ayar sayfaları geniş pencerede iki sütun (solda ayarlar, sağda test ve önizleme), dar pencerede tek sütun olur.
+
+| Kurum | E-posta | Servis |
+|---|---|---|
+| ![Kurum](docs/ekran/kurum.png) | ![E-posta](docs/ekran/eposta.png) | ![Servis](docs/ekran/servis.png) |
 
 ## Güvenlik
 
