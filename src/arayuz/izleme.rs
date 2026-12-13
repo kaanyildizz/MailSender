@@ -423,7 +423,7 @@ impl Uygulama {
                 (Tur::Hata, "Hazırlanamıyor".into(), Some(format!("Neden: {h}\nNe yapmalı: Mailler sayfasında bu maili açıp kırmızı şeritteki sorunu giderin; Veritabanı sayfasında bağlantıyı test edin.")))
             } else if let Some(&(zaman, n)) = izleme {
                 let metin = format!("Son kontrol {} · koşula uyan {n} kayıt", zaman_metni(zaman));
-                let zamanlama = format!("Zamanlama: {}.", k.zamanlama_ozeti());
+                let zamanlama = format!("Gönderim: {}.", k.gonderim_ozeti());
                 if n == 0 && !k.bos_rapor_gonder {
                     (Tur::Uyari, metin, Some(format!("{zamanlama} Koşula uyan kayıt olmadığı için şu an mail gönderilmez. {}\nNe yapmalı: Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın; hangi koşulun kayıtları elediği orada görünür.", k.secim_ozeti())))
                 } else {

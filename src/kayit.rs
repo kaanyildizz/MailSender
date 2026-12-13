@@ -5,10 +5,17 @@
 //! "degisiklik:2026-12-11 15:40:12" (tanım değişti) biçimindedir. Mail o an
 //! koşula uyan kayıtların tamamını içerir; kayıt başına takip yapılmaz.
 //! `kural_baslangic` her mailin son tanım imzasını tutar (değişince gönderilir).
+//! Anlık gönderimde `anlik_anahtar` son kontrolde koşula uyan kayıtların
+//! anahtarlarını tutar; listede olmayan anahtar "koşula yeni giren kayıt"tır.
+//! Gönderim satırı "anlik:2026-12-11 15:40:12" anahtarlıdır.
 //!
 //! Durumlar: GONDERILECEK, GONDERIMDE, GONDERILDI, HATA, IPTAL, ATLANDI.
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -48,7 +55,16 @@ const SEMA: &str = "PRAGMA journal_mode = WAL;
                  kural_id TEXT PRIMARY KEY,
                  imza     TEXT    NOT NULL,
                  zaman    INTEGER NOT NULL
-             );";
+             );
+             CREATE TABLE IF NOT EXISTS anlik_taban (
+                 kural_id TEXT PRIMARY KEY,
+                 zaman    INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS anlik_anahtar (
+                 kural_id TEXT NOT NULL,
+                 anahtar  TEXT NOT NULL,
+                 PRIMARY KEY (kural_id, anahtar)
+             ) WITHOUT ROWID;";
 
 pub fn simdi() -> i64 {
     std::time::SystemTime::now()
@@ -128,6 +144,47 @@ impl Kayit {
     /// Mail pasif: imza silinir, yeniden aktif edilince hemen gönderilir.
     pub fn imza_sil(&self, kural_id: &str) -> Result<bool> {
         Ok(self.c.execute("DELETE FROM kural_baslangic WHERE kural_id = ?1", [kural_id])? > 0)
+    }
+
+    /// Anlık gönderim: şu an koşula uyan anahtarları kaydeder ve önceki
+    /// kontrolde olmayanları (koşula yeni girenleri) döner. Daha önce kayıtlı
+    /// liste yoksa veya `taban_yenile` ise None (yalnızca liste kaydedilir).
+    pub fn anahtarlari_guncelle(&mut self, kural_id: &str, simdiki: &[String], taban_yenile: bool) -> Result<Option<Vec<String>>> {
+        let taban_var: bool = self.c.query_row("SELECT count(*) > 0 FROM anlik_taban WHERE kural_id = ?1", [kural_id], |r| r.get(0))?;
+        let onceki: HashSet<String> = {
+            let mut s = self.c.prepare("SELECT anahtar FROM anlik_anahtar WHERE kural_id = ?1")?;
+            s.query_map([kural_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let simdiki_k: HashSet<&str> = simdiki.iter().map(String::as_str).collect();
+        let mut yeni: Vec<String> = simdiki_k.iter().filter(|a| !onceki.contains(**a)).map(|a| a.to_string()).collect();
+        yeni.sort();
+        let giden: Vec<&String> = onceki.iter().filter(|a| !simdiki_k.contains(a.as_str())).collect();
+        if !yeni.is_empty() || !giden.is_empty() || !taban_var {
+            let tx = self.c.transaction()?;
+            {
+                let mut sil = tx.prepare("DELETE FROM anlik_anahtar WHERE kural_id = ?1 AND anahtar = ?2")?;
+                for a in &giden {
+                    sil.execute(params![kural_id, a])?;
+                }
+                let mut ekle = tx.prepare("INSERT OR IGNORE INTO anlik_anahtar (kural_id, anahtar) VALUES (?1, ?2)")?;
+                for a in &yeni {
+                    ekle.execute(params![kural_id, a])?;
+                }
+            }
+            tx.execute(
+                "INSERT INTO anlik_taban (kural_id, zaman) VALUES (?1, ?2) ON CONFLICT (kural_id) DO UPDATE SET zaman = excluded.zaman",
+                params![kural_id, simdi()],
+            )?;
+            tx.commit()?;
+        }
+        Ok((taban_var && !taban_yenile).then_some(yeni))
+    }
+
+    /// Anlık gönderim kapalı veya mail pasif: kayıtlı anahtar listesi silinir.
+    pub fn anlik_sil(&self, kural_id: &str) -> Result<()> {
+        self.c.execute("DELETE FROM anlik_anahtar WHERE kural_id = ?1", [kural_id])?;
+        self.c.execute("DELETE FROM anlik_taban WHERE kural_id = ?1", [kural_id])?;
+        Ok(())
     }
 
     /// Gönderimi kuyruğa alır. Aynı anahtarla daha önce kaydı varsa false.
@@ -366,6 +423,23 @@ mod testler {
         assert!(k.imza_sil("r").unwrap());
         assert!(!k.imza_sil("r").unwrap());
         assert_eq!(k.baslangic_imzasi("r").unwrap(), None);
+    }
+
+    #[test]
+    fn anlik_anahtarlar() {
+        let mut k = bellekte();
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "2"]), false).unwrap(), None, "ilk liste: taban");
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["2", "1"]), false).unwrap(), Some(vec![]));
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "2", "3"]), false).unwrap(), Some(v(&["3"])));
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "3"]), false).unwrap(), Some(vec![]), "çıkan kayıt yeni sayılmaz");
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "2", "3"]), false).unwrap(), Some(v(&["2"])), "yeniden giren kayıt yenidir");
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "2", "3", "4"]), true).unwrap(), None, "taban yenilenince gönderim yok");
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["1", "2", "3", "4"]), false).unwrap(), Some(vec![]));
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&[]), false).unwrap(), Some(vec![]), "boş liste de taban sayılır");
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["9"]), false).unwrap(), Some(v(&["9"])));
+        k.anlik_sil("r").unwrap();
+        assert_eq!(k.anahtarlari_guncelle("r", &v(&["9", "10"]), false).unwrap(), None);
     }
 
     #[test]

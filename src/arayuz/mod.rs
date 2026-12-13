@@ -384,6 +384,13 @@ impl Uygulama {
                 let d = match r {
                     Ok((kolonlar, pk)) => {
                         self.son_kolonlar.insert(kural_id.clone(), kolonlar.clone());
+                        // Tablo seçilince anahtar boşsa birincil anahtar önerilir.
+                        if let Some(k) = self.yap.kurallar.iter_mut().find(|k| k.id == kural_id)
+                            && k.anahtar_kolon.is_empty()
+                            && let Some(p) = &pk
+                        {
+                            k.anahtar_kolon = p.clone();
+                        }
                         Yukleme::Hazir((kolonlar, pk))
                     }
                     Err(e) => Yukleme::Hata(e),
@@ -700,6 +707,11 @@ mod goruntu {
                 birim: Some(crate::yapilandirma::SureBirimi::Ay),
             });
             u.yap.kurallar[i].aktif = true;
+            u.yap.kurallar[i].anlik_gonder = true;
+            u.yap.kurallar[i].zamanli_gonder = true;
+            if u.yap.kurallar[i].anahtar_kolon.is_empty() {
+                u.yap.kurallar[i].anahtar_kolon = "objectid".into();
+            }
             cek(&u, "kural_kalan_sure", 3000.0, &cikti);
             u.kural.sayi = Some(Yukleme::Hazir(crate::vt::Sayim {
                 eslesen: 0,

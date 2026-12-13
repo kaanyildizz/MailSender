@@ -287,7 +287,13 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     let tum: Vec<String> = katalog.iter().filter(|x| x.varsayilan).map(|x| x.ad.clone()).collect();
     let kolonlar = kullanilan_kolonlar(k, &tum);
 
-    let denetle: Vec<&str> = kolonlar.iter().map(String::as_str).chain(k.kosullar.iter().map(|x| x.kolon.as_str())).collect();
+    if k.anlik_gonder && k.anahtar_kolon.trim().is_empty() {
+        bail!("Anlık gönderim için anahtar kolon seçilmemiş (Mailler sayfası, Gönderim bölümü)");
+    }
+    let mut denetle: Vec<&str> = kolonlar.iter().map(String::as_str).chain(k.kosullar.iter().map(|x| x.kolon.as_str())).collect();
+    if k.anlik_gonder {
+        denetle.push(&k.anahtar_kolon);
+    }
     let eksik: Vec<&str> = denetle.into_iter().filter(|x| !turler.contains_key(x)).collect();
     if !eksik.is_empty() {
         bail!("Kaynakta olmayan kolon: {}", eksik.join(", "));
@@ -377,6 +383,18 @@ pub async fn eslesenler(c: &Client, plan: &Plan) -> Result<Vec<Satir>> {
         bail!("Koşulu sağlayan kayıt sayısı {AZAMI_SATIR}'i aşıyor; koşulları daraltın");
     }
     Ok(satirlar.iter().map(|r| satira(plan, r)).collect())
+}
+
+/// Koşulu sağlayan kayıtların anahtarları (tekil, boş olmayan). Anlık gönderimde
+/// koşula yeni giren kaydı tanımak için kullanılır.
+pub async fn eslesen_anahtarlar(c: &Client, plan: &Plan, anahtar_kolon: &str) -> Result<Vec<String>> {
+    let kol = format!("kaynak.{}", tirnakla(anahtar_kolon));
+    let sql = format!("SELECT DISTINCT {kol}::text {} AND {kol} IS NOT NULL LIMIT {}", plan.from_where, AZAMI_SATIR + 1);
+    let satirlar = oku(c, &sql, &plan.parametreler).await.context("Anahtar sorgusu çalışmadı")?;
+    if satirlar.len() > AZAMI_SATIR {
+        bail!("Koşulu sağlayan kayıt sayısı {AZAMI_SATIR}'i aşıyor; koşulları daraltın");
+    }
+    Ok(satirlar.iter().map(|r| r.get::<_, String>(0)).collect())
 }
 
 pub async fn sayi(c: &Client, plan: &Plan) -> Result<i64> {

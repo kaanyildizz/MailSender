@@ -35,10 +35,12 @@ Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar
 
 Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır.
 
-Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Mail iki durumda gider:
+Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Her mailde iki gönderim ayrı ayrı açılabilir:
 
-- **Seçilen gün ve saatte** (ör. her gün 08:00).
-- **Mail tanımı değişince hemen**: mail aktif edildiğinde veya veri kaynağı, koşullar, gönderim zamanı ya da alıcılar değişip kaydedildiğinde. Konu, mesaj ve kolon değişiklikleri hemen gönderim yapmaz; sonraki mailde kullanılır.
+- **Anlık**: servis veritabanını sürekli dinler; koşula yeni bir kayıt girdiği anda mail gider.
+- **Zamanlanmış**: seçilen gün ve saatte (ör. her gün 08:00) mail gider.
+
+Ayrıca mail aktif edildiğinde veya veri kaynağı, koşullar, gönderim ayarları ya da alıcılar değişip kaydedildiğinde hemen bir kez gider. Konu, mesaj ve kolon değişiklikleri hemen gönderim yapmaz; sonraki mailde kullanılır.
 
 Koşullar sabit değerlerle (ör. `durum = 'ONAY'`) ve **kalan süre** ile kurulabilir: bir tarih kolonunun bugünden itibaren N gün/hafta/ay/yıl içinde dolduğu kayıtlar (ör. "bitiş tarihine 1 aydan az kalan ruhsatlar"). Süre her gün yeniden hesaplanır; ikisi birlikte kullanılabilir.
 

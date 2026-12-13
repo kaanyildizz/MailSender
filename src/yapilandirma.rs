@@ -330,19 +330,23 @@ pub struct Kural {
     pub sorgu: String,
     #[serde(rename = "kosul")]
     pub kosullar: Vec<Kosul>,
-    /// Gönderim günleri: 1 = Pazartesi ... 7 = Pazar. Boşsa yalnızca tanım değişince gönderilir.
+    /// Anlık gönderim: koşula yeni bir kayıt girince o an koşula uyan tüm kayıtlar hemen gönderilir.
+    pub anlik_gonder: bool,
+    /// Her kaydı tekil tanımlayan kolon; anlık gönderimde yeni kaydı tanımak için gerekir.
+    pub anahtar_kolon: String,
+    /// Zamanlanmış gönderim: seçilen günlerde ve saatte.
+    pub zamanli_gonder: bool,
+    /// Gönderim günleri: 1 = Pazartesi ... 7 = Pazar.
     pub rapor_gunleri: Vec<u8>,
     /// Gönderim saati, SS:DD (ör. 08:30).
     pub rapor_saati: String,
     /// Koşula uyan kayıt yokken de mail gönderilsin mi?
     pub bos_rapor_gonder: bool,
-    /// Eski sürümlerin alanları (gönderim türü, anahtar kolon, bekleme, mevcut
-    /// kayıtlara gönder). Okunur, kullanılmaz, yazılmaz: artık her mail o an
-    /// koşula uyan kayıtların tamamını gönderir.
+    /// Eski sürümlerin alanları (gönderim türü, bekleme, mevcut kayıtlara
+    /// gönder). Okunur, yazılmaz: artık her mail o an koşula uyan kayıtların
+    /// tamamını gönderir. `gonderim` yüklemede anlık/zamanlanmış seçimine çevrilir.
     #[serde(skip_serializing)]
     pub gonderim: String,
-    #[serde(skip_serializing)]
-    pub anahtar_kolon: String,
     #[serde(skip_serializing)]
     pub bekleme_sn: u64,
     #[serde(skip_serializing)]
@@ -384,11 +388,13 @@ impl Default for Kural {
             tablo: String::new(),
             sorgu: String::new(),
             kosullar: Vec::new(),
+            anlik_gonder: true,
+            anahtar_kolon: String::new(),
+            zamanli_gonder: false,
             rapor_gunleri: vec![1, 2, 3, 4, 5],
             rapor_saati: "08:00".into(),
             bos_rapor_gonder: false,
             gonderim: String::new(),
-            anahtar_kolon: String::new(),
             bekleme_sn: 0,
             mevcutlara_gonder: false,
             onizleme_sayisi: 20,
@@ -457,13 +463,13 @@ pub fn saat_coz(s: &str) -> Option<(u8, u8)> {
 
 /// Tanım imzasının sürüm öneki. Bu önekle başlamayan kayıtlı imza eski
 /// sürümden kalmadır: güncellemede mail gönderilmeden yenisiyle değiştirilir.
-pub const IMZA_ONEKI: &str = "v2\u{1e}";
+pub const IMZA_ONEKI: &str = "v3\u{1e}";
 
 const GUN_ADLARI: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
 impl Kural {
     /// Değişince mailin hemen gönderildiği kısım: veri kaynağı, koşullar,
-    /// gönderim zamanı ve alıcılar. Konu, mesaj ve maildeki kolonlar dahil değil.
+    /// gönderim ayarları (anlık, anahtar kolon, zamanlama) ve alıcılar. Konu, mesaj ve maildeki kolonlar dahil değil.
     /// Kalan süre koşulunda hesaplanan tarih değil sayı ve birim imzalanır.
     pub fn tanim_imzasi(&self) -> String {
         let kosullar: Vec<String> = self
@@ -478,16 +484,33 @@ impl Kural {
             KaynakTuru::Tablo => format!("tablo\u{1f}{}\u{1f}{}", self.sema, self.tablo),
             KaynakTuru::Sorgu => format!("sorgu\u{1f}{}", self.sorgu.split_whitespace().collect::<Vec<_>>().join(" ")),
         };
-        let zaman = format!("{:?}\u{1f}{}\u{1f}{}", self.rapor_gunleri, self.rapor_saati.trim(), self.bos_rapor_gonder);
+        let anlik = if self.anlik_gonder { format!("anlik\u{1f}{}", self.anahtar_kolon) } else { String::new() };
+        let zaman = if self.zamanli_gonder { format!("{:?}\u{1f}{}", self.rapor_gunleri, self.rapor_saati.trim()) } else { String::new() };
+        let zaman = format!("{anlik}\u{1f}{zaman}\u{1f}{}", self.bos_rapor_gonder);
         let adres = |m: &str| adresleri_bol(m).iter().map(|a| a.to_lowercase()).collect::<Vec<_>>().join(",");
         let alicilar = format!("{}\u{1f}{}", adres(&self.sabit_alicilar), adres(&self.bilgi_alicilar));
         format!("{IMZA_ONEKI}{kaynak}\u{1e}{}\u{1e}{zaman}\u{1e}{alicilar}", kosullar.join("\u{1d}"))
     }
 
-    /// "Her gün 08:30", "Pzt, Sal, Çar 08:30" veya zamanlama yoksa açıklaması.
+    /// "anlık (koşula yeni kayıt girince) + her gün 08:30" gibi gönderim özeti.
+    pub fn gonderim_ozeti(&self) -> String {
+        let mut v = Vec::new();
+        if self.anlik_gonder {
+            v.push("anlık (koşula yeni kayıt girince)".to_string());
+        }
+        if self.zamanli_gonder {
+            v.push(self.zamanlama_ozeti());
+        }
+        if v.is_empty() {
+            return "yalnızca tanım değişince".into();
+        }
+        v.join(" + ")
+    }
+
+    /// "her gün 08:30", "Pzt, Sal, Çar 08:30"; zamanlanmış gönderim kapalıysa "kapalı".
     pub fn zamanlama_ozeti(&self) -> String {
-        if self.rapor_gunleri.is_empty() {
-            return "zamanlanmış gönderim yok (yalnızca tanım değişince gönderilir)".into();
+        if !self.zamanli_gonder || self.rapor_gunleri.is_empty() {
+            return "zamanlanmış gönderim kapalı".into();
         }
         let gunler = if self.rapor_gunleri.len() == 7 {
             "her gün".to_string()
@@ -538,8 +561,20 @@ impl Yapilandirma {
         if !kd_var {
             y.smtp.kimlik_dogrulama = !y.smtp.kullanici_adi.trim().is_empty();
         }
-        for k in &mut y.kurallar {
+        // Anlık/zamanlanmış seçimi yazılmamış ayarlar: eski gönderim türünden çevrilir.
+        let ham_kurallar = ham.get("kural").and_then(|v| v.as_array());
+        for (i, k) in y.kurallar.iter_mut().enumerate() {
             k.eski_bilgi_kutusunu_cevir();
+            let t = ham_kurallar.and_then(|a| a.get(i)).and_then(|v| v.as_table());
+            let var = |ad: &str| t.is_some_and(|t| t.contains_key(ad));
+            let rapor = k.gonderim == "rapor";
+            // Anahtar kolonu olmayan eski mail anlık olamaz (yeni kaydı tanıyamaz).
+            if !var("anlik_gonder") {
+                k.anlik_gonder = !rapor && !k.anahtar_kolon.trim().is_empty();
+            }
+            if !var("zamanli_gonder") {
+                k.zamanli_gonder = if k.gonderim.is_empty() { !k.rapor_gunleri.is_empty() } else { rapor };
+            }
         }
         y.veritabani.sifre = sifreleme::coz(&y.veritabani.sifre).context("Veritabanı şifresi")?;
         y.smtp.sifre = sifreleme::coz(&y.smtp.sifre).context("SMTP şifresi")?;
@@ -707,19 +742,30 @@ rapor_saati = "09:15"
 "#;
         let y = Yapilandirma::metinden(eski).expect("eski gönderim türlü ayar okunmalı");
         assert_eq!(y.kurallar.len(), 2);
-        assert_eq!(y.kurallar[0].zamanlama_ozeti(), "hafta içi her gün 08:00");
-        assert_eq!(y.kurallar[1].zamanlama_ozeti(), "Pzt, Çar 09:15");
+        let (a, b) = (&y.kurallar[0], &y.kurallar[1]);
+        assert!(a.anlik_gonder && !a.zamanli_gonder && a.anahtar_kolon == "objectid", "yeni kayıtlar türü anlık olur");
+        assert!(!b.anlik_gonder && b.zamanli_gonder, "rapor türü zamanlanmış olur");
+        assert_eq!(a.gonderim_ozeti(), "anlık (koşula yeni kayıt girince)");
+        assert_eq!(b.gonderim_ozeti(), "Pzt, Çar 09:15");
         let metin = y.metne_cevir().unwrap();
-        for alan in ["anahtar_kolon", "gonderim", "bekleme_sn", "mevcutlara_gonder"] {
+        for alan in ["gonderim =", "bekleme_sn", "mevcutlara_gonder"] {
             assert!(!metin.contains(alan), "{alan} yazılmamalı");
         }
-        assert!(Yapilandirma::metinden(&metin).is_ok());
+        let geri = Yapilandirma::metinden(&metin).unwrap();
+        assert_eq!(geri.kurallar, y.kurallar.iter().cloned().map(|mut k| { k.gonderim.clear(); k.bekleme_sn = 0; k.mevcutlara_gonder = false; k }).collect::<Vec<_>>());
+        // Anlık/zamanlanmış alanı olmayan tek türlü ayar: gün varsa zamanlanmış, anlık açık.
+        let tek = Yapilandirma::metinden("[[kural]]\nid = \"t\"\nrapor_gunleri = [4]\nrapor_saati = \"17:21\"\n").unwrap();
+        assert!(!tek.kurallar[0].anlik_gonder && tek.kurallar[0].zamanli_gonder, "anahtarsız eski mail anlık olmaz");
+        let tek = Yapilandirma::metinden("[[kural]]\nid = \"t\"\nanahtar_kolon = \"id\"\nrapor_gunleri = [4]\n").unwrap();
+        assert!(tek.kurallar[0].anlik_gonder && tek.kurallar[0].zamanli_gonder);
     }
 
     #[test]
     fn tanim_imzasi() {
         let k = Kural {
             tablo: "t".into(),
+            anahtar_kolon: "id".into(),
+            zamanli_gonder: true,
             sabit_alicilar: "A@b.c, x@y.z".into(),
             kosullar: vec![Kosul { kolon: "bitis".into(), islem: Islem::KalanSure, deger: "30".into(), birim: Some(SureBirimi::Gun) }],
             ..Kural::default()
@@ -746,8 +792,20 @@ rapor_saati = "09:15"
         assert!(!ayni(&|x| x.rapor_saati = "09:00".into()));
         assert!(!ayni(&|x| x.rapor_gunleri = vec![1]));
         assert!(!ayni(&|x| x.bos_rapor_gonder = true));
+        assert!(!ayni(&|x| x.anlik_gonder = false));
+        assert!(!ayni(&|x| x.zamanli_gonder = false));
+        assert!(!ayni(&|x| x.anahtar_kolon = "objectid".into()));
+        let mut kapali = k.clone();
+        kapali.zamanli_gonder = false;
+        assert!(ayni_imza(&kapali, |x| x.rapor_saati = "11:11".into()), "zamanlama kapalıyken saat imzayı değiştirmez");
         assert_eq!(k.kosullar[0].aciklama(), "bitis bugünden itibaren 30 gün içinde");
-        assert_eq!(Kural { rapor_gunleri: vec![], ..Kural::default() }.zamanlama_ozeti(), "zamanlanmış gönderim yok (yalnızca tanım değişince gönderilir)");
+        assert_eq!(Kural { anlik_gonder: false, ..Kural::default() }.gonderim_ozeti(), "yalnızca tanım değişince");
+    }
+
+    fn ayni_imza(k: &Kural, f: impl Fn(&mut Kural)) -> bool {
+        let mut x = k.clone();
+        f(&mut x);
+        x.tanim_imzasi() == k.tanim_imzasi()
     }
 
     #[test]
