@@ -726,12 +726,13 @@ impl Uygulama {
 
     fn icerik_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
         let kolonlar = self.kolonlar(k);
-        let yer_tutucu_ipucu = "{{kayit_sayisi}} listedeki kayıt sayısıyla, {{tarih}} bugünün tarihiyle değiştirilir. Kayıt tablosu mesajın altına gelir. Kayıtların tamamı ekteki Excel ve PDF dosyalarındadır.";
+        let konu_ipucu = "{{kayit_sayisi}} listedeki kayıt sayısıyla, {{tarih}} bugünün tarihiyle değiştirilir.";
+        let mesaj_ipucu = "{{kayit_sayisi}} listedeki kayıt sayısıyla, {{tarih}} bugünün tarihiyle değiştirilir. Kayıt tablosu {{tablo}} yazdığınız yere gelir (ayrı bir satıra yazın); {{tablo}} yoksa mesajın altına gelir. Kayıtların tamamı ekteki Excel ve PDF dosyalarındadır.";
         let mut icerik = column![
-            alan("Konu", Some(yer_tutucu_ipucu), girdi("{{kayit_sayisi}} kayıt - {{tarih}}", &k.konu, KuralMesaji::Konu)),
+            alan("Konu", Some(konu_ipucu), girdi("{{kayit_sayisi}} kayıt - {{tarih}}", &k.konu, KuralMesaji::Konu)),
             alan(
                 "Mesaj",
-                Some(yer_tutucu_ipucu),
+                Some(mesaj_ipucu),
                 text_editor(&self.kural.govde)
                     .placeholder("Sayın yetkili,\n\naşağıdaki kayıtlar bilginize sunulur.")
                     .on_action(|a| Mesaj::Kural(KuralMesaji::Govde(a)))
@@ -744,23 +745,29 @@ impl Uygulama {
         .spacing(14);
 
         // Bu türde karşılığı olmayan alanlar mailde boş kalır: önceden uyar.
-        let mut kullanilan: Vec<String> = crate::sablon::yer_tutucular(&k.konu);
-        kullanilan.extend(crate::sablon::yer_tutucular(&k.govde));
+        let tablo = crate::sablon::TABLO;
         let mut gecersiz: Vec<String> = Vec::new();
-        for a in kullanilan {
-            let var = a == "kayit_sayisi" || a == "tarih";
+        for (a, govdede) in crate::sablon::yer_tutucular(&k.konu)
+            .into_iter()
+            .map(|a| (a, false))
+            .chain(crate::sablon::yer_tutucular(&k.govde).into_iter().map(|a| (a, true)))
+        {
+            let var = a == "kayit_sayisi" || a == "tarih" || (govdede && a == tablo);
             if !var && !gecersiz.contains(&a) {
                 gecersiz.push(a);
             }
         }
         if !gecersiz.is_empty() {
             let adlar = gecersiz.iter().map(|a| format!("{{{{{a}}}}}")).collect::<Vec<_>>().join(", ");
-            let metin = format!("{adlar} mailde boş kalır. Konu ve mesajda yalnızca {{{{kayit_sayisi}}}} ve {{{{tarih}}}} kullanılabilir; kayıtların bilgileri maildeki tabloda ve ekteki Excel ve PDF dosyalarında yer alır. Gösterilecek kolonları aşağıdan seçin.");
+            let metin = format!("{adlar} mailde boş kalır. Konu ve mesajda yalnızca {{{{kayit_sayisi}}}} ve {{{{tarih}}}}, mesajda ayrıca tablonun yeri için {{{{tablo}}}} kullanılabilir; kayıtların bilgileri maildeki tabloda ve ekteki Excel ve PDF dosyalarında yer alır. Gösterilecek kolonları aşağıdan seçin.");
             icerik = icerik.push(bilesen::serit(Tur::Uyari, metin));
         }
+        if crate::sablon::yer_tutucular(&k.govde).iter().filter(|a| *a == tablo).count() > 1 {
+            icerik = icerik.push(bilesen::serit(Tur::Uyari, "Mesajda birden çok {{tablo}} var; tablo yalnızca ilkinin yerine gelir, diğerleri boş kalır."));
+        }
 
-        // Eklenebilir alanlar
-        let alanlar: Vec<String> = vec!["kayit_sayisi".into(), "tarih".into()];
+        // Eklenebilir alanlar (mesaja imlecin olduğu yere eklenir)
+        let alanlar: Vec<String> = vec!["kayit_sayisi".into(), "tarih".into(), tablo.into()];
         {
             let mut cipler = row![text("Ekle:").size(12).color(tema::SOLUK)].spacing(6).align_y(Center);
             for a in alanlar {

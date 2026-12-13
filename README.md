@@ -31,7 +31,7 @@ Ayrıntılar:
 
 ## Mail nasıl görünür
 
-Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, yazdığınız mesajın altına gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
+Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, mesajda `{{tablo}}` yazdığınız yere gelir; yazmazsanız mesajın altına gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
 
 Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır.
 

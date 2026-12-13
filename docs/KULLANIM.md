@@ -30,12 +30,14 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
    - **Kime** ve **Bilgi (CC)**: mailin gideceği adresler, virgülle ayrılır.
    - Geçersiz adresler atlanır ve log dosyasında belirtilir.
 6. **Mail içeriği**:
-   - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir. Bunları elle yazabilir veya mesajın altındaki **Ekle:** düğmeleriyle ekleyebilirsiniz. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
-   - Mesajda boş satır yeni paragraf başlatır. **Kayıt tablosu mesajın altına gelir.** Örnek mesaj:
+   - **Konu** ve **Mesaj**: `{{kayit_sayisi}}` listedeki kayıt sayısıyla, `{{tarih}}` bugünün tarihiyle değiştirilir; mesajdaki `{{tablo}}` kayıt tablosunun yerini belirler. Bunları elle yazabilir veya mesajın altındaki **Ekle:** düğmeleriyle ekleyebilirsiniz. Kayıtların bilgileri maildeki tabloda ve eklerde yer alır; `{{kolon}}` yazılırsa boş kalır ve sayfada uyarı çıkar.
+   - Mesajda boş satır yeni paragraf başlatır. **Kayıt tablosu, mesajda `{{tablo}}` yazdığınız yere gelir** (ayrı bir satıra yazın; **Ekle:** düğmesi imlecin olduğu yere ekler). `{{tablo}}` yoksa tablo mesajın altına gelir. Birden çok `{{tablo}}` yazılırsa tablo ilkinin yerine gelir, diğerleri boş kalır. `{{tablo}}` yalnızca mesajda kullanılır, konuda kullanılmaz. Örnek mesaj:
      ```
      Sayın Yetkili,
 
      Ekte belirtilen yapılara ait ruhsatlar 6 ay sonra pasife geçecektir.
+
+     {{tablo}}
 
      Bilgilerinize
      ```

@@ -1,7 +1,8 @@
 //! Mail içeriği: sabit kurumsal çerçeve + kuralın konu, gövde ve kolonları.
 //!
 //! - Liste maili: seçilen kolonlarla bir tablo. Konu ve gövdede
-//!   `{{kayit_sayisi}}` ve `{{tarih}}` kullanılabilir. Gövdede önizleme
+//!   `{{kayit_sayisi}}` ve `{{tarih}}` kullanılabilir. Gövdedeki ilk
+//!   `{{tablo}}` tablonun yerini belirler; yoksa tablo mesajın altına gelir. Gövdede önizleme
 //!   (en fazla `onizleme_sayisi` kayıt), kayıtların tamamı her zaman Excel ve PDF ekinde.
 //! - Tek kayıtlık mail (`olustur_kayit`): yalnızca SMTP test maili için.
 //!
@@ -40,6 +41,25 @@ pub fn yer_tutucular(metin: &str) -> Vec<String> {
 }
 
 pub type Degerler = HashMap<String, Option<String>>;
+
+/// Gövdede tablonun yerini belirleyen yer tutucunun adı.
+pub const TABLO: &str = "tablo";
+
+/// Metni ilk `{{tablo}}` yer tutucusunun önü ve arkası olarak böler.
+/// Yer tutucu yoksa None (tablo mesajın altına gelir).
+pub fn tablo_yerinden_bol(metin: &str) -> Option<(&str, &str)> {
+    let mut bas = 0;
+    while let Some(b) = metin[bas..].find("{{") {
+        let b = bas + b;
+        let sonra = &metin[b + 2..];
+        let s = sonra.find("}}")?;
+        if sonra[..s].trim() == TABLO {
+            return Some((&metin[..b], &sonra[s + 2..]));
+        }
+        bas = b + 2;
+    }
+    None
+}
 
 // Resmi yazışmaya uygun sade renkler: tek vurgu rengi koyu lacivert, gerisi
 // siyah, beyaz ve nötr gri.
@@ -445,21 +465,29 @@ pub fn olustur_liste(
 
     let not = not.trim_end().to_string();
     let tablo_blogu = match &tablo {
-        None => "<p style=\"margin:0 0 14px 0;{YAZI_TIPI}font-size:14px;color:#333333;\">Koşula uyan kayıt bulunmamaktadır.</p>".to_string(),
+        None => format!("<p style=\"margin:0 0 14px 0;{YAZI_TIPI}font-size:14px;color:#333333;\">Koşula uyan kayıt bulunmamaktadır.</p>"),
         Some(t) if !not.is_empty() => format!(
             "{t}<p style=\"margin:6px 0 14px 0;{YAZI_TIPI}font-size:11px;line-height:15px;color:#555555;\">{}</p>",
             html_kacis(&not)
         ),
         Some(t) => t.clone(),
     };
-    // Tablo mesaj metninin altına gelir.
-    let mut ic = govde_html(&kural.govde, &ozel);
+    // Tablo, mesajdaki ilk {{tablo}} yerine; yoksa mesajın altına gelir.
+    // Diğer {{tablo}} yer tutucuları boş kalır.
+    let (once, sonra) = tablo_yerinden_bol(&kural.govde).unwrap_or((&kural.govde, ""));
+    let mut ic = govde_html(once, &ozel);
     ic.push_str(&tablo_blogu);
+    let sonra_html = govde_html(sonra, &ozel);
+    if !sonra_html.is_empty() {
+        // Tablo ile ardından gelen metin arasında boşluk (Outlook kenar boşluğunu tabloda yok sayar).
+        ic.push_str("<div style=\"height:14px;line-height:14px;font-size:1px;\">&nbsp;</div>");
+        ic.push_str(&sonra_html);
+    }
     let genislik = if sutunlar.len() > 4 { 960 } else { 700 };
     let html = cerceve(kurum, &konu, logo.is_some(), genislik, &ic);
 
     let mut m = metin_basi(kurum);
-    let govde_metin = doldur_metin(&kural.govde, &ozel);
+    let govde_metin = doldur_metin(once, &ozel);
     if !govde_metin.trim().is_empty() {
         m.push_str(govde_metin.trim());
         m.push_str("\n\n");
@@ -476,6 +504,10 @@ pub fn olustur_liste(
     }
     if !not.is_empty() {
         m.push_str(&format!("\n{not}\n"));
+    }
+    let sonra_metin = doldur_metin(sonra, &ozel);
+    if !sonra_metin.trim().is_empty() {
+        m.push_str(&format!("\n{}\n", sonra_metin.trim()));
     }
     m.push_str(&metin_sonu(kurum));
     Icerik { konu, html, metin: m, ekler }
@@ -598,5 +630,21 @@ mod testler {
         let (kapanis, tablo) = (i.metin.find("Bilgilerinize").unwrap(), i.metin.find("A: deger").unwrap());
         assert!(kapanis < tablo, "düz metinde de aynı sıra");
         assert!(!i.html.to_lowercase().contains("#00a6c8"), "turkuaz kalmamalı");
+
+        // {{tablo}} yazılan yere tablo gelir; ikinci {{tablo}} boş kalır.
+        let kural = Kural { govde: "Sayın Yetkili,\n\nEkte belirtilen yapılar.\n\n{{ tablo }}\n\nBilgilerinize {{tablo}}".into(), ..Kural::default() };
+        let i = olustur_liste(&Kurum::default(), &kural, &sutunlar, &[&d], None, 20 * 1024 * 1024);
+        let sira = |m: &str, a: &str| m.find(a).unwrap_or_else(|| panic!("{a} yok"));
+        assert!(sira(&i.html, "Ekte belirtilen") < sira(&i.html, ">deger<"));
+        assert!(sira(&i.html, ">deger<") < sira(&i.html, "Bilgilerinize"), "tablo kapanıştan önce olmalı");
+        assert!(!i.html.contains("{{") && !i.html.contains("tablo }}"));
+        assert!(sira(&i.metin, "Ekte belirtilen") < sira(&i.metin, "A: deger") && sira(&i.metin, "A: deger") < sira(&i.metin, "Bilgilerinize"));
+        assert!(!i.metin.contains("{{"));
+        // Kayıt yokken de "kayıt yok" yazısı aynı yerde; stil kaçmadan.
+        let bos = olustur_liste(&Kurum::default(), &kural, &sutunlar, &[], None, 20 * 1024 * 1024);
+        assert!(sira(&bos.html, "bulunmamaktadır") < sira(&bos.html, "Bilgilerinize"));
+        assert!(!bos.html.contains("{YAZI_TIPI}"));
+        assert_eq!(tablo_yerinden_bol("a {{x}} b {{tablo}} c"), Some(("a {{x}} b ", " c")));
+        assert_eq!(tablo_yerinden_bol("a {{tablox}}"), None);
     }
 }
