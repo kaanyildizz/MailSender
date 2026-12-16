@@ -39,7 +39,8 @@ Kaydedilmiş bir mail sonradan açıldığında tüm bölümler tek sayfada, yuk
    - **İkisi de**: yeni kayıt gelince hemen, ayrıca seçilen gün ve saatte tam liste.
    - Bölümün altındaki mavi kutu seçiminizi düz Türkçe özetler, ör. "Mail aktif edildiğinde hemen bir kez, sonra hafta içi her gün saat 08:00'de gider. Her mailde o an koşula uyan tüm kayıtlar yer alır (şu an 700)."
    - Önceki sürümden gelen ve iki gönderimi de kapalı bir mailde hiçbir seçenek seçili görünmez ve sarı uyarı çıkar: mail yalnızca tanımı değişince gider. Bir seçenek seçin.
-   - **Koşula uyan kayıt yoksa da gönder** (yalnızca gün ve saatli gönderimde görünür): işaretliyse kayıt olmasa da mail gider ("0 kayıt"); işaretli değilse gönderilmez ve log'a yazılır. "Yeni kayıt gelince" gönderimi kayıt yokken zaten tetiklenmez.
+   - **Koşula uyan kayıt yoksa da gönder** (gün ve saatli gönderimde görünür): işaretliyse gönderim anında (seçilen gün ve saatte veya mail aktif edildiğinde) kayıt olmasa da mail gider ("0 kayıt"); işaretli değilse gönderilmez ve log'a yazılır. "Yeni kayıt gelince" gönderimi kayıt yokken zaten tetiklenmez.
+   - Tarih koşulu saatli bir kolonda (timestamp) yalnızca tarihle yazılırsa gün üzerinden karşılaştırılır: "bu tarihte 01.01.2025" o günün tamamını, "bu tarih veya öncesi" o günün sonuna kadarını kapsar.
    - Kaydettiğinizde mail hemen gidecekse bölümün altında sarı bir uyarı çıkar (bkz. Gönderim davranışı).
 5. **Alıcılar**:
    - **Kime** ve **Bilgi (CC)**: mailin gideceği adresler, virgülle ayrılır.

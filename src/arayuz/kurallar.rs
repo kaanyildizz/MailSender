@@ -318,6 +318,9 @@ pub struct Durum {
     pub(super) sayi: Option<Yukleme<crate::vt::Sayim>>,
     /// Her sayım isteğinde artar; eski isteğin geç gelen sonucu yok sayılır.
     sayim_nesli: u64,
+    /// Veritabanında süren bir sayım var mı; varken yeni istek gelirse bitince bir kez daha sayılır.
+    sayim_suruyor: bool,
+    sayim_kirli: bool,
     ornek: Option<Yukleme<usize>>,
     /// Yeni mail akışındaysa: (bulunulan adım, ulaşılan en ileri adım).
     pub(super) yeni: Option<(YeniAdim, YeniAdim)>,
@@ -418,7 +421,7 @@ pub fn adim_sorunlari(k: &Kural, adim: YeniAdim) -> Vec<String> {
         }
         YeniAdim::Gonderim => {
             if k.anlik_gonder && k.anahtar_kolon.trim().is_empty() {
-                v.push("Anlık gönderim için anahtar kolon seçilmedi".into());
+                v.push("Yeni kayıtları tanımak için \"Kayıtları ayırt eden kolon\" seçilmedi".into());
             }
             if k.zamanli_gonder {
                 if k.rapor_gunleri.is_empty() {
@@ -453,7 +456,7 @@ pub fn adim_sorunlari(k: &Kural, adim: YeniAdim) -> Vec<String> {
 fn gonderim_kisa(k: &Kural) -> String {
     let mut v = Vec::new();
     if k.anlik_gonder {
-        v.push("Anlık".to_string());
+        v.push("Yeni kayıt gelince".to_string());
     }
     if k.zamanli_gonder {
         let ozet = k.zamanlama_ozeti();
@@ -652,12 +655,19 @@ impl Uygulama {
             }
             M::KolonAra(s) => self.kural.kolon_ara = s,
             M::Say => {
+                // Kurum veritabanında aynı anda tek sayım sorgusu çalışır.
+                if self.kural.sayim_suruyor {
+                    self.kural.sayim_kirli = true;
+                    self.kural.sayi = Some(Yukleme::Yukleniyor);
+                    return Task::none();
+                }
                 let Some(mut k) = self.secili_kural().cloned() else { return Task::none() };
                 // Sayım gönderim ayarından bağımsızdır (anahtar kolon henüz seçilmemiş olabilir).
                 k.anlik_gonder = false;
                 self.kural.sayim_nesli += 1;
                 let n = self.kural.sayim_nesli;
                 self.kural.sayi = Some(Yukleme::Yukleniyor);
+                self.kural.sayim_suruyor = true;
                 let yap = self.yap.clone();
                 return Task::perform(
                     async move { crate::motor::eslesen_sayisi(&yap, &k).await.map_err(|e| format!("{e:#}")) },
@@ -670,6 +680,10 @@ impl Uygulama {
                 }
             }
             M::SayiGeldi(n, r) => {
+                self.kural.sayim_suruyor = false;
+                if std::mem::take(&mut self.kural.sayim_kirli) {
+                    return self.kural_guncelle(M::Say);
+                }
                 if n == self.kural.sayim_nesli {
                     self.kural.sayi = Some(match r {
                         Ok(n) => Yukleme::Hazir(n),
@@ -1371,7 +1385,7 @@ impl Uygulama {
                         .text_size(14)
                         .on_toggle(|b| Mesaj::Kural(KuralMesaji::BosRapor(b)))
                         .style(tema::onay_kutusu),
-                    bilesen::soru("İşaretlenirse seçilen gün ve saatte, koşula uyan kayıt olmasa da \"0 kayıt\" maili gider. İşaretlenmezse kayıt yokken mail gitmez."),
+                    bilesen::soru("İşaretlenirse gönderim anında (seçilen gün ve saatte veya mail aktif edildiğinde) koşula uyan kayıt olmasa da \"0 kayıt\" maili gider. İşaretlenmezse kayıt yokken mail gitmez."),
                 ]
                 .spacing(6)
                 .align_y(Center),
@@ -1845,7 +1859,7 @@ mod testler {
     #[test]
     fn eksikler() {
         let mut k = Kural { konu: "x".into(), sabit_alicilar: "a@b.c".into(), tablo: "t".into(), ..Kural::default() };
-        assert!(sorunlar(&k).iter().any(|s| s.contains("anahtar kolon")), "anlık varsayılan açık, anahtar gerekir");
+        assert!(sorunlar(&k).iter().any(|s| s.contains("ayırt eden kolon")), "anlık varsayılan açık, anahtar gerekir");
         k.anahtar_kolon = "id".into();
         assert!(sorunlar(&k).is_empty());
         k.zamanli_gonder = true;

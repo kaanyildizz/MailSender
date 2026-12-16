@@ -17,7 +17,7 @@ use std::{collections::HashMap, time::Duration};
 use anyhow::{Context, Result, bail};
 use tokio_postgres::{Client, NoTls, Row, types::ToSql};
 
-use crate::yapilandirma::{Islem, KaynakTuru, Kural, Veritabani};
+use crate::yapilandirma::{Islem, KaynakTuru, Kosul, Kural, Veritabani};
 
 /// Bir kural için bir seferde okunacak en fazla kayıt.
 pub const AZAMI_SATIR: usize = 100_000;
@@ -351,6 +351,61 @@ fn bicimle(kol: &Kolon) -> String {
     }
 }
 
+/// Değer yalnızca tarih mi (YYYY-AA-GG, saatsiz)?
+fn yalniz_tarih(v: &str) -> bool {
+    let b = v.trim().as_bytes();
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+/// Tek bir koşulun SQL parçası. Kolon adı tırnaklanır, tür adı veritabanından
+/// gelir; kullanıcı değeri yalnızca parametre olarak gider.
+fn kosul_parcasi(x: &Kosul, kolon: &Kolon) -> Result<KosulParcasi> {
+    let kol = format!("kaynak.{}", tirnakla(&x.kolon));
+    // Saatli (timestamp) kolon yalnızca tarihle karşılaştırılıyorsa gün üzerinden
+    // karşılaştırılır: "bu tarihte 01.01.2025" o günün tamamı, "bu tarih veya öncesi"
+    // o günün sonuna kadar demektir (yalnızca gece yarısı değil).
+    let gun_bazinda = matches!(kolon.oid, 1114 | 1184) && yalniz_tarih(&x.deger);
+    // Tür adı veritabanının kendisinden gelir (kullanıcı girdisi değil).
+    let tur = &kolon.tur;
+    let karsilastir = |op: &str| {
+        if gun_bazinda {
+            (format!("({kol})::date {op} ("), ")::date".to_string(), Some(x.deger.trim().to_string()))
+        } else {
+            (format!("{kol} {op} ("), format!(")::{tur}"), Some(x.deger.clone()))
+        }
+    };
+    let (on, arka, deger) = match x.islem {
+        Islem::Esit => karsilastir("="),
+        Islem::EsitDegil => karsilastir("IS DISTINCT FROM"),
+        Islem::Buyuk => karsilastir(">"),
+        Islem::BuyukEsit => karsilastir(">="),
+        Islem::Kucuk => karsilastir("<"),
+        Islem::KucukEsit => karsilastir("<="),
+        Islem::Bos => (format!("{kol} IS NULL"), String::new(), None),
+        Islem::Dolu => (format!("{kol} IS NOT NULL"), String::new(), None),
+        Islem::BosMetin => (format!("{kol}::text = ''"), String::new(), None),
+        Islem::Icerir => (format!("{kol}::text ILIKE "), String::new(), Some(format!("%{}%", like_kacis(&x.deger)))),
+        Islem::IleBaslar => (format!("{kol}::text ILIKE "), String::new(), Some(format!("{}%", like_kacis(&x.deger)))),
+        Islem::KalanSure => {
+            // Bugün (dahil) ile bugün + N birim (dahil) arası; geçmiş tarihler hariç.
+            // Parametre yalnızca sayı ve sabit birim adından oluşur ("30 days").
+            if !matches!(kolon.oid, 1082 | 1114 | 1184) {
+                bail!("Kalan süre koşulu yalnızca tarih kolonlarında kullanılabilir; '{}' tarih kolonu değil", x.kolon);
+            }
+            let Some(n) = x.sure() else {
+                bail!("'{}' kalan süre koşulunda süre 1 ile {} arasında bir sayı olmalı", x.kolon, crate::yapilandirma::SURE_AZAMI);
+            };
+            let birim = x.birim.unwrap_or_default().sql();
+            (
+                format!("({kol} >= CURRENT_DATE AND {kol} < CURRENT_DATE + "),
+                "::interval + interval '1 day')".to_string(),
+                Some(format!("{n} {birim}")),
+            )
+        }
+    };
+    Ok(KosulParcasi { aciklama: x.aciklama(), on, arka, deger })
+}
+
 pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     let katalog = kolonlar(c, k).await?;
     let turler: HashMap<&str, &Kolon> = katalog.iter().map(|x| (x.ad.as_str(), x)).collect();
@@ -358,7 +413,7 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     let kolonlar = kullanilan_kolonlar(k, &tum);
 
     if k.anlik_gonder && k.anahtar_kolon.trim().is_empty() {
-        bail!("Anlık gönderim için anahtar kolon seçilmemiş (Mailler sayfası, Gönderim bölümü)");
+        bail!("\"Yeni kayıt gelince\" gönderimi için kayıtları ayırt eden kolon seçilmemiş (Mailler sayfası, Gönderim bölümü)");
     }
     let mut denetle: Vec<&str> = kolonlar.iter().map(String::as_str).chain(k.kosullar.iter().map(|x| x.kolon.as_str())).collect();
     if k.anlik_gonder {
@@ -373,40 +428,7 @@ pub async fn planla(c: &Client, k: &Kural) -> Result<Plan> {
     let mut parametreler = Vec::new();
     let mut parcalar = Vec::new();
     for x in &k.kosullar {
-        let kol = format!("kaynak.{}", tirnakla(&x.kolon));
-        // Tür adı veritabanının kendisinden gelir (kullanıcı girdisi değil).
-        let tur = &turler[x.kolon.as_str()].tur;
-        let karsilastir = |op: &str| (format!("{kol} {op} ("), format!(")::{tur}"), Some(x.deger.clone()));
-        let (on, arka, deger) = match x.islem {
-            Islem::Esit => karsilastir("="),
-            Islem::EsitDegil => karsilastir("IS DISTINCT FROM"),
-            Islem::Buyuk => karsilastir(">"),
-            Islem::BuyukEsit => karsilastir(">="),
-            Islem::Kucuk => karsilastir("<"),
-            Islem::KucukEsit => karsilastir("<="),
-            Islem::Bos => (format!("{kol} IS NULL"), String::new(), None),
-            Islem::Dolu => (format!("{kol} IS NOT NULL"), String::new(), None),
-            Islem::BosMetin => (format!("{kol}::text = ''"), String::new(), None),
-            Islem::Icerir => (format!("{kol}::text ILIKE "), String::new(), Some(format!("%{}%", like_kacis(&x.deger)))),
-            Islem::IleBaslar => (format!("{kol}::text ILIKE "), String::new(), Some(format!("{}%", like_kacis(&x.deger)))),
-            Islem::KalanSure => {
-                // Bugün (dahil) ile bugün + N birim (dahil) arası; geçmiş tarihler hariç.
-                // Parametre yalnızca sayı ve sabit birim adından oluşur ("30 days").
-                if !matches!(turler[x.kolon.as_str()].oid, 1082 | 1114 | 1184) {
-                    bail!("Kalan süre koşulu yalnızca tarih kolonlarında kullanılabilir; '{}' tarih kolonu değil", x.kolon);
-                }
-                let Some(n) = x.sure() else {
-                    bail!("'{}' kalan süre koşulunda süre 1 ile {} arasında bir sayı olmalı", x.kolon, crate::yapilandirma::SURE_AZAMI);
-                };
-                let birim = x.birim.unwrap_or_default().sql();
-                (
-                    format!("({kol} >= CURRENT_DATE AND {kol} < CURRENT_DATE + "),
-                    "::interval + interval '1 day')".to_string(),
-                    Some(format!("{n} {birim}")),
-                )
-            }
-        };
-        let parca = KosulParcasi { aciklama: x.aciklama(), on, arka, deger };
+        let parca = kosul_parcasi(x, turler[x.kolon.as_str()])?;
         if let Some(d) = &parca.deger {
             parametreler.push(d.clone());
         }
@@ -496,6 +518,25 @@ pub async fn sayim(c: &Client, plan: &Plan) -> Result<Sayim> {
 #[cfg(test)]
 mod ipucu_testleri {
     use super::*;
+
+    #[test]
+    fn saatli_kolonda_tarih_gun_bazinda() {
+        let k = |islem, deger: &str| Kosul { kolon: "onay".into(), islem, deger: deger.into(), birim: None };
+        let saatli = Kolon::deneme("onay", "timestamp", 1114);
+        let tarih = Kolon::deneme("onay", "date", 1082);
+        // Saatli kolon + yalnızca tarih: gün üzerinden ("bu tarihte" o günün tamamı).
+        let p = kosul_parcasi(&k(Islem::Esit, "2025-01-01"), &saatli).unwrap();
+        assert_eq!(p.sql(1), "(kaynak.\"onay\")::date = ($1::text)::date");
+        let p = kosul_parcasi(&k(Islem::KucukEsit, "2025-01-01"), &saatli).unwrap();
+        assert!(p.sql(1).starts_with("(kaynak.\"onay\")::date <= "));
+        // Saat de yazılmışsa kolonun kendi türüyle.
+        let p = kosul_parcasi(&k(Islem::Buyuk, "2025-01-01 14:30"), &saatli).unwrap();
+        assert_eq!(p.sql(1), "kaynak.\"onay\" > ($1::text)::pg_catalog.timestamp");
+        // Düz tarih kolonu değişmez.
+        let p = kosul_parcasi(&k(Islem::Buyuk, "2025-08-01"), &tarih).unwrap();
+        assert_eq!(p.sql(1), "kaynak.\"onay\" > ($1::text)::pg_catalog.date");
+        assert!(yalniz_tarih("2025-01-01") && !yalniz_tarih("01.01.2025") && !yalniz_tarih("2025-1-01"));
+    }
 
     fn dene(sunucu: &str, port: u16, kullanici: &str, sifre: &str) -> (String, Option<&'static str>) {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
