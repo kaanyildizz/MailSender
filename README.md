@@ -9,12 +9,12 @@ MailSender, PostgreSQL veritabanındaki bir tabloyu, view'i veya bir SELECT sorg
 
 ## İndirme
 
-Kurulum paketi bu deponun **[`indir`](indir)** klasöründedir: **[indir/MailSender-1.0.0.zip](indir/MailSender-1.0.0.zip)**
+Kurulum paketi GitHub'daki **Releases** sayfasındadır: **[En güncel sürüm](https://github.com/kaanyildizz/MailSender/releases/latest)**
 
 1. Yukarıdaki bağlantıya tıklayın.
-2. Açılan sayfanın sağ üstündeki indirme düğmesine (**Download raw file**, aşağı ok simgesi) basın.
+2. Açılan sayfanın **Assets** bölümünde `MailSender-1.0.0.zip` dosyasına tıklayın; indirme başlar. (Aynı bölümdeki "Source code" dosyaları kaynak koddur, kurulum için gerekmez.)
 
-Paketin içinde `MailSender.exe`, kurulum ve kullanım kılavuzları (`docs\KURULUM.md`, `docs\KULLANIM.md`) ve yazı tipi lisansı vardır. `indir` klasöründeki paket her zaman en güncel sürümdür; GitHub'daki Releases sayfasına bakmanız gerekmez.
+Paketin içinde `MailSender.exe`, kurulum ve kullanım kılavuzları (`docs\KURULUM.md`, `docs\KULLANIM.md`) ve yazı tipi lisansı vardır.
 
 ## Hızlı başlangıç
 
@@ -74,7 +74,7 @@ cargo build --release
 $env:MAILSENDER_YONETICISIZ = "1"; cargo test
 ```
 
-Paket içeriği: `MailSender.exe`, `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt`. Yeni sürüm hazırlanınca bu dosyalar `MailSender-1.0.0` adlı bir klasörde zip'lenir ve `indir\` klasöründeki paketin yerine konur.
+Paket içeriği: `MailSender.exe`, `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt`. Yeni sürüm hazırlanınca bu dosyalar `MailSender-1.0.0` adlı bir klasörde zip'lenir ve GitHub Releases sayfasındaki paketin yerine konur.
 
 ## Lisans
 

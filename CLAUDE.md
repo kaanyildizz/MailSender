@@ -74,7 +74,7 @@ Tek klasör: `dist\MailSender-1.0.0` hem paketin içeriği hem de kullanıcını
 2. `dist\MailSender-1.0.0`'ı güncelle:
    - Çalışan exe üzerine yazılamaz ama yeniden adlandırılabilir: `MailSender.exe` → `MailSender.eski.exe` (varsa eskisini önce sil), sonra yeni `target\release\MailSender.exe`'yi koy.
    - `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt` dosyalarını aynı alt klasörlere kopyala.
-3. Zip'i **yalnızca paket dosyalarından** üret (exe, `docs\`, `varliklar\`); `config.toml`, `logs\`, `veri\`, `logo.*`, `*.eski.exe` asla zip'e girmez. Klasör adı zip içinde `MailSender-1.0.0\` olsun. Zip'i `dist\MailSender-1.0.0.zip` ve `indir\MailSender-1.0.0.zip` olarak koy (indirme paketi repoda, `main`'de).
+3. Zip'i **yalnızca paket dosyalarından** üret (exe, `docs\`, `varliklar\`); `config.toml`, `logs\`, `veri\`, `logo.*`, `*.eski.exe` asla zip'e girmez. Klasör adı zip içinde `MailSender-1.0.0\` olsun. Zip'i `dist\MailSender-1.0.0.zip` olarak koy ve GitHub Release `v1.0.0`'a yükle: `gh release upload v1.0.0 dist\MailSender-1.0.0.zip --clobber -R kaanyildizz/MailSender`. Belgeler kurumları Releases sayfasına yönlendirir; repoda zip/indir klasörü **yoktur**. Gönderim davranışı değiştiyse Release notunu da güncelle (`gh release edit v1.0.0 --notes-file ...`).
 4. Servisi yeniden başlat (tek Windows onayı):
    `Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-Command','Restart-Service MailSender'`
    Açık bir MailSender penceresi eski exe ile çalışmaya devam eder; kullanıcıya kapatıp yeniden açmasını söyle.

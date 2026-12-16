@@ -24,7 +24,7 @@ Kuruluma başlamadan önce şunların hazır olduğundan emin olun:
 
 ## 1. Klasör
 
-1. Paketi indirin: GitHub'da deponun ana sayfasında **indir** klasörüne girin (<https://github.com/kaanyildizz/MailSender/tree/main/indir>), `MailSender-1.0.0.zip` dosyasına tıklayın ve sağ üstteki indirme düğmesine (**Download raw file**) basın. Releases sayfasına bakmanız gerekmez; en güncel paket her zaman bu klasördedir.
+1. Paketi indirin: GitHub'da deponun **Releases** sayfasını açın (<https://github.com/kaanyildizz/MailSender/releases/latest>) ve **Assets** bölümünde `MailSender-1.0.0.zip` dosyasına tıklayın. ("Source code" dosyaları kaynak koddur, kurulum için gerekmez.)
 2. Zip'i sunucuda kalıcı bir klasöre açın. Zip'in içinde `MailSender-1.0.0` klasörü vardır; içindekiler `MailSender.exe`, `docs\` ve `varliklar\` klasörleridir.
 
 Klasör kalıcı bir yerde olmalı (ör. `D:\Uygulamalar\MailSender-1.0.0`). Masaüstü, İndirilenler veya kullanıcı klasörü kullanmayın. Servis exe'yi bu klasörden çalıştırır; kurduktan sonra klasörü taşımayın.
@@ -131,7 +131,7 @@ Kurulumun doğru olduğunu şu sırayla kontrol edin:
 
 **Yeni sürüme güncelleme:**
 
-1. Yeni paketi, ilk kurulumdaki gibi deponun **indir** klasöründen indirip geçici bir klasöre açın.
+1. Yeni paketi, ilk kurulumdaki gibi GitHub'daki **Releases** sayfasından indirip geçici bir klasöre açın.
 2. Servis sayfasında **Durdur**'a basın ve ayar penceresini kapatın.
 3. Kurulu klasördeki `MailSender.exe`'yi yenisiyle değiştirin; paketteki `docs\` ve `varliklar\` klasörlerini de kopyalayın. `config.toml`, `logo.*`, `logs\` ve `veri\` klasörüne dokunmayın.
 4. Exe "kullanımda" hatasıyla değiştirilemiyorsa birkaç saniye bekleyip yeniden deneyin; servis tamamen durana kadar dosya kilitli kalabilir.
@@ -145,6 +145,6 @@ Copy-Item "C:\Temp\MailSender-1.0.0\*" "D:\Uygulamalar\MailSender-1.0.0\" -Recur
 Start-Service MailSender
 ```
 
-Ayarlar ve gönderim kayıtları korunur. Daha önce mail almış kayıtlara ikinci mail gitmez.
+Ayarlar ve gönderim kayıtları korunur. Güncelleme sırasında mail gönderilmez; mailler kendi gönderim ayarlarına göre (anlık / zamanlanmış) devam eder.
 
 **Kaldırma:** Servis sayfasında **Kaldır**'a basın, sonra klasörü silin.
