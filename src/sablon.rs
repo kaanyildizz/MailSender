@@ -759,6 +759,8 @@ mod testler {
         let logo_veri = std::env::var("MS_ORNEK_LOGO")
             .map(|y| std::fs::read(y).unwrap())
             .unwrap_or_else(|_| include_bytes!("../varliklar/logo64.png").to_vec());
+        // Servisteki gibi: logo maile uygun hale getirilir (WebP vb. PNG olur).
+        let (logo_veri, _) = crate::mail::logoyu_hazirla(&logo_veri).unwrap();
         std::fs::write(cikti.join("logo.png"), &logo_veri).unwrap();
         let logo = Logo::deneme_png(logo_veri);
         let kurum = Kurum {

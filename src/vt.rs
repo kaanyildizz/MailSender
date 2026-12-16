@@ -231,6 +231,11 @@ impl Kolon {
         Self { ad: ad.into(), tur_adi: tur_adi.into(), varsayilan: true, tur: format!("pg_catalog.{tur_adi}"), oid }
     }
 
+    /// Mantıksal (boolean) kolon mu?
+    pub fn mantiksal(&self) -> bool {
+        self.oid == 16
+    }
+
     pub fn bicim(&self) -> Bicim {
         match self.oid {
             20 | 21 | 23 => Bicim::Sayi,

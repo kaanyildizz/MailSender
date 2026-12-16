@@ -356,7 +356,7 @@ impl Uygulama {
 
     fn kural_sec(&mut self, i: usize) -> Task<Mesaj> {
         self.kural.sec(&self.yap, i);
-        Task::batch([self.tablolari_yukle(), self.kaynagi_yukle(false)])
+        Task::batch([self.tablolari_yukle(), self.kaynagi_yukle(false), self.sayimi_planla()])
     }
 
     fn guncelle(&mut self, mesaj: Mesaj) -> Task<Mesaj> {
@@ -440,6 +440,10 @@ impl Uygulama {
                     Err(e) => Yukleme::Hata(e),
                 };
                 self.kaynaklar.insert(imza, d);
+                // Seçili mailin kolonları geldiyse kayıt sayısı kendiliğinden hesaplanır.
+                if self.kural.secili.and_then(|i| self.yap.kurallar.get(i)).is_some_and(|k| k.id == kural_id) {
+                    return self.sayimi_planla();
+                }
             }
             Mesaj::Kural(m) => return self.kural_guncelle(m),
             Mesaj::Ayar(m) => return self.ayar_guncelle(m),
@@ -879,11 +883,26 @@ mod goruntu {
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulEkle));
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulKolon(0, "yr_bitis_trh".into())));
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulIslem(0, crate::yapilandirma::Islem::KalanSure)));
-            s.kural.sayi = Some(Yukleme::Hazir(crate::vt::Sayim { eslesen: 90, kaynak: Some(1250), kosullar: vec![] }));
-            cek(&s, "yeni_2_kosullar", 860.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulEkle));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulKolon(1, "il".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulIslem(1, crate::yapilandirma::Islem::Icerir)));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulDeger(1, "Ankara".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulEkle));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulKolon(2, "yr_bitis_trh".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulTarih(2, "01.01.2025".into())));
+            let sayim = crate::vt::Sayim { eslesen: 90, kaynak: Some(1250), kosullar: vec![] };
+            s.kural.sayi = Some(Yukleme::Hazir(sayim.clone()));
+            cek(&s, "yeni_2_kosullar", 980.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulTarih(2, "31.02.2025".into())));
+            cek(&s, "yeni_2_kosullar_hata", 980.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulTarih(2, "01.01.2025".into())));
+            s.kural.sayi = Some(Yukleme::Hazir(sayim.clone()));
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
             cek(&s, "yeni_3_gonderim_bos", 1100.0, &cikti);
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Kime("imar@kurum.gov.tr".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Zaman(kurallar::GonderimZamani::GunSaat)));
+            cek(&s, "yeni_3_gonderim_zamanli", 1100.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Zaman(kurallar::GonderimZamani::Ikisi)));
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
             cek(&s, "yeni_4_icerik", 1300.0, &cikti);
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));

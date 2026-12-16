@@ -301,7 +301,7 @@ impl Uygulama {
             async {
                 let Some(dosya) = rfd::AsyncFileDialog::new()
                     .set_title("Logo seçin")
-                    .add_filter("Resim (png, jpg)", &["png", "jpg", "jpeg"])
+                    .add_filter("Resim (png, jpg, webp, gif, bmp)", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
                     .pick_file()
                     .await
                 else {
@@ -526,7 +526,7 @@ impl Uygulama {
             column![
                 dugmeler,
                 bilesen::aciklama(if k.logo_dosyasi.trim().is_empty() {
-                    "Logo yok; mailler logosuz gönderilir. PNG veya JPG, en fazla 200 px yükseklik önerilir.".to_string()
+                    "Logo yok; mailler logosuz gönderilir. PNG, JPG, WebP, GIF veya BMP seçebilirsiniz; logo maile uygun boyuta getirilir.".to_string()
                 } else {
                     format!("{} (programın klasöründe)", k.logo_dosyasi.trim())
                 }),
@@ -614,22 +614,17 @@ impl Uygulama {
     }
 }
 
-/// Logoyu programın klasörüne kopyalar; dosya adını döner.
+/// Logoyu maile uygun hale getirip (gerçek PNG veya JPEG, en fazla 192 px
+/// yükseklik) programın klasörüne yazar; dosya adını döner.
 fn logoyu_kopyala(kaynak: &std::path::Path) -> anyhow::Result<String> {
     use anyhow::Context;
-    let uzanti = kaynak
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .filter(|e| ["png", "jpg", "jpeg"].contains(&e.as_str()))
-        .context("Logo PNG veya JPG olmalı")?;
     let boyut = std::fs::metadata(kaynak).context("Dosya okunamadı")?.len();
-    anyhow::ensure!(boyut <= 2 * 1024 * 1024, "Logo dosyası 2 MB'tan küçük olmalı (her maile eklenir)");
-    let ad = if uzanti == "png" { "logo.png" } else { "logo.jpg" };
+    anyhow::ensure!(boyut <= 20 * 1024 * 1024, "Logo dosyası 20 MB'tan küçük olmalı");
+    let veri = std::fs::read(kaynak).context("Dosya okunamadı")?;
+    let (veri, tur) = crate::mail::logoyu_hazirla(&veri)?;
+    let ad = if tur == "image/jpeg" { "logo.jpg" } else { "logo.png" };
     let hedef = crate::exe_dizini()?.join(ad);
-    if kaynak != hedef {
-        std::fs::copy(kaynak, &hedef).with_context(|| format!("Logo kopyalanamadı: {}", hedef.display()))?;
-    }
+    std::fs::write(&hedef, &veri).with_context(|| format!("Logo kaydedilemedi: {}", hedef.display()))?;
     Ok(ad.to_string())
 }
 

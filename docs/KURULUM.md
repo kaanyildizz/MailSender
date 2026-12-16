@@ -111,7 +111,7 @@ Sunucu, port, veritabanı adı, kullanıcı ve şifreyi girin. **Bağlantıyı t
 
 ### Kurum
 
-Bakanlık, müdürlük, kurum ve uygulama adını yazın, **Logo seç** ile logoyu seçin (PNG veya JPG, en fazla 2 MB). Seçilen dosya programın klasörüne hemen kopyalanır. Logo mailde 64 piksel yüksekliğinde, en-boy oranı korunarak gösterilir; çok geniş logolar en fazla 320 piksel genişliğe sığdırılır. Bu bilgiler mailin üst bilgisinde ve Excel/PDF eklerinde görünür; boş bıraktığınız satır gösterilmez. Sayfanın sağındaki **Mailde görünüm** kartı, mailin üst ve alt bilgisinin bu bilgilerle nasıl görüneceğini yazdıkça gösterir. Her mailin en altında şu yazar:
+Bakanlık, müdürlük, kurum ve uygulama adını yazın, **Logo seç** ile logoyu seçin (PNG, JPG, WebP, GIF veya BMP). Logo maile uygun hale getirilip programın klasörüne hemen kaydedilir: biçimi dosya uzantısına değil içeriğine bakılarak anlaşılır, büyük resimler küçültülür, PNG ve JPG dışındaki biçimler PNG'ye çevrilir. (Tarayıcıdan kaydedilen `.png` dosyaları çoğu zaman aslında WebP'dir ve Outlook WebP göstermez; bu dönüşüm sayesinde logo her mail programında görünür.) Logo mailde 64 piksel yüksekliğinde, en-boy oranı korunarak gösterilir; çok geniş logolar en fazla 320 piksel genişliğe sığdırılır. Bu bilgiler mailin üst bilgisinde ve Excel/PDF eklerinde görünür; boş bıraktığınız satır gösterilmez. Sayfanın sağındaki **Mailde görünüm** kartı, mailin üst ve alt bilgisinin bu bilgilerle nasıl görüneceğini yazdıkça gösterir. Her mailin en altında şu yazar:
 
 > Bu e-posta *Uygulama adı* tarafından gönderilmektedir. Lütfen yanıtlamayınız.
 > *Bakanlık adı* - *Müdürlük adı*

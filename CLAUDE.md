@@ -29,7 +29,9 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 - Aynı anda birden çok olay sıradaysa tek mail gider.
 - Koşula uyan kayıt yoksa mail gitmez, `bos_rapor_gonder` açıksa gider.
 - Sürüm geçişi **mail göndermez**: eski imza (önek farklı) sessizce benimsenir, eski kuyruk iptal edilir.
-- Koşullar AND ile bağlanır. "kalan süre (tarih)" koşulu (`Islem::KalanSure`): tarih kolonu bugün ile bugün + N gün/hafta/ay/yıl arasında. Geçmiş ve boş tarihler hariç. Yalnızca date/timestamp kolonlarında.
+- Koşullar AND ile bağlanır. "kalan süre" koşulu (`Islem::KalanSure`): tarih kolonu bugün ile bugün + N gün/hafta/ay/yıl arasında. Geçmiş ve boş tarihler hariç. Yalnızca date/timestamp kolonlarında.
+- Arayüzde işlemler kolon türüne göre listelenir (`KolonTuru`; tarihte "bu tarihten sonra/önce"). Tarih arayüzde GG.AA.YYYY yazılır ama config'te **YYYY-AA-GG** saklanır (`tarih_iso`): hem imza değişmez hem PostgreSQL gün/ay karıştırmaz. Gönderim arayüzde tek soru (`GonderimZamani`), config'te yine `anlik_gonder` + `zamanli_gonder`. Kayıt sayısı koşul değişince 700 ms sonra kendiliğinden sayılır (`sayimi_planla`, `sayim_nesli`).
+- Logo içeriğinden tanınır, PNG/JPEG değilse (WebP vb.; Outlook göstermez) veya büyükse PNG'ye çevrilir (`mail::logoyu_hazirla`): seçilirken ve servis gönderirken.
 - Mesajda `{{kayit_sayisi}}`, `{{tarih}}` ve `{{tablo}}` (tablonun yeri; yoksa mesajın altı). Konuda yalnızca ilk ikisi.
 - Mail gövdesi en fazla `GOVDE_AZAMI_BAYT` (80 KB): Gmail ~102 KB'ta keser; tablo sığdığı kadar kayıt gösterir. Ondalıklar (`Bicim::Ondalik`) mailde/PDF'te `2.300,25`; hiç ondalık kısmı olmayan numeric kolon tamsayı sayılır. Logo 64 px, width+height birlikte (Outlook).
 - Eski ayar anahtarları (`gonderim`, `bekleme_sn`, `mevcutlara_gonder`, ...) okunur ama yazılmaz.

@@ -268,7 +268,7 @@ impl Uygulama {
         let hazirlik = column![
             madde("Veritabanı: sunucu adresi, veritabanı adı ve yalnızca okuma yetkisi olan bir kullanıcının adı ve şifresi. Veritabanı yöneticinizden alabilirsiniz."),
             madde("E-posta: kurumun mail (SMTP) sunucusunun adresi ve portu, gönderen adresi; sunucu istiyorsa kullanıcı adı ve şifre. BT biriminizden alabilirsiniz."),
-            madde("Kurum logosu: PNG veya JPG dosyası (isteğe bağlı)."),
+            madde("Kurum logosu: PNG, JPG, WebP, GIF veya BMP dosyası (isteğe bağlı)."),
         ]
         .spacing(8);
         self.orta_sutun(column![

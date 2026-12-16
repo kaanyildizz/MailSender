@@ -160,24 +160,70 @@ pub fn resim_boyutu(v: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// Kurum logosunu exe dizininden okur. Dosya yoksa veya türü desteklenmiyorsa None.
+/// Saklanan logonun en büyük piksel boyutu. Mailde 64 px yükseklikte
+/// gösterilir; yüksek çözünürlüklü ekranlarda keskin kalsın diye 3 katı saklanır.
+const LOGO_PIKSEL_YUKSEKLIK: u32 = 192;
+const LOGO_PIKSEL_GENISLIK: u32 = 960;
+
+/// Logo resmini maile uygun hale getirir; (veri, MIME türü) döner.
+///
+/// Biçim uzantıdan değil içerikten anlaşılır: tarayıcıdan "farklı kaydet" ile
+/// alınan `.png` dosyaları çoğu zaman WebP'dir ve Outlook WebP göstermez
+/// ("Bağlantılı resim görüntülenemiyor"), PDF'e de gömülemez. Uygun boyuttaki
+/// PNG ve JPEG olduğu gibi kalır; diğer biçimler (WebP, GIF, BMP, ICO, TIFF)
+/// ve büyük resimler küçültülüp PNG yapılır.
+pub fn logoyu_hazirla(veri: &[u8]) -> Result<(Vec<u8>, &'static str)> {
+    let tur = if veri.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if veri.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else {
+        None
+    };
+    if let (Some(t), Some((w, h))) = (tur, resim_boyutu(veri))
+        && h <= LOGO_PIKSEL_YUKSEKLIK
+        && w <= LOGO_PIKSEL_GENISLIK
+        && veri.len() <= 512 * 1024
+    {
+        return Ok((veri.to_vec(), t));
+    }
+    let resim = image::load_from_memory(veri).context("Resim okunamadı; PNG, JPG, WebP, GIF veya BMP dosyası seçin")?;
+    let resim = if resim.height() > LOGO_PIKSEL_YUKSEKLIK || resim.width() > LOGO_PIKSEL_GENISLIK {
+        resim.resize(LOGO_PIKSEL_GENISLIK, LOGO_PIKSEL_YUKSEKLIK, image::imageops::FilterType::Lanczos3)
+    } else {
+        resim
+    };
+    // 8 bit RGB/RGBA: her mail programı ve PDF gösterir.
+    let resim = if resim.color().has_alpha() {
+        image::DynamicImage::ImageRgba8(resim.to_rgba8())
+    } else {
+        image::DynamicImage::ImageRgb8(resim.to_rgb8())
+    };
+    let mut cikti = std::io::Cursor::new(Vec::new());
+    resim.write_to(&mut cikti, image::ImageFormat::Png).context("Logo PNG'ye dönüştürülemedi")?;
+    Ok((cikti.into_inner(), "image/png"))
+}
+
+/// Kurum logosunu exe dizininden okur ve maile uygun hale getirir
+/// (bkz. [`logoyu_hazirla`]). Dosya yoksa veya resim okunamıyorsa None:
+/// mail bozuk resimle değil logosuz gider.
 pub fn logo_yukle(kurum: &Kurum) -> Option<Logo> {
     let ad = kurum.logo_dosyasi.trim();
     if ad.is_empty() {
         return None;
     }
     let yol = crate::exe_dizini().ok()?.join(ad);
-    let uzanti = yol.extension()?.to_str()?.to_ascii_lowercase();
-    let tur = match uzanti.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        _ => return None,
-    };
-    match std::fs::read(&yol) {
-        Ok(veri) => Some(Logo { veri, tur: ContentType::parse(tur).ok()? }),
+    let veri = match std::fs::read(&yol) {
+        Ok(v) => v,
         Err(e) => {
             tracing::warn!("Logo okunamadı ({}): {e}", yol.display());
+            return None;
+        }
+    };
+    match logoyu_hazirla(&veri) {
+        Ok((veri, tur)) => Some(Logo { veri, tur: ContentType::parse(tur).ok()? }),
+        Err(e) => {
+            tracing::warn!("Logo kullanılamıyor, mail logosuz gönderilecek ({}): {e:#}", yol.display());
             None
         }
     }
@@ -267,5 +313,44 @@ impl Gonderici {
         };
         let mesaj = b.multipart(govde).map_err(|e| GonderimHatasi::Kalici(format!("mesaj oluşturulamadı: {e}")))?;
         self.tasiyici.send(mesaj).await.map(|_| ()).map_err(sinifla)
+    }
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    fn kodla(r: &image::DynamicImage, bicim: image::ImageFormat) -> Vec<u8> {
+        let mut c = std::io::Cursor::new(Vec::new());
+        r.write_to(&mut c, bicim).expect("kodlama");
+        c.into_inner()
+    }
+
+    #[test]
+    fn logo_maile_uygun_hale_gelir() {
+        let rgba = image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(300, 120, |x, y| image::Rgba([x as u8, y as u8, 90, 255])));
+        // .png uzantılı ama içi WebP olan dosya (tarayıcıdan "farklı kaydet"): PNG'ye çevrilir.
+        let webp = kodla(&rgba, image::ImageFormat::WebP);
+        assert!(webp.starts_with(b"RIFF"));
+        let (v, tur) = logoyu_hazirla(&webp).expect("webp");
+        assert_eq!(tur, "image/png");
+        assert!(v.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(resim_boyutu(&v), Some((300, 120)));
+        // GIF ve BMP de PNG olur.
+        for b in [image::ImageFormat::Gif, image::ImageFormat::Bmp] {
+            let (v, tur) = logoyu_hazirla(&kodla(&rgba, b)).expect("dönüşüm");
+            assert!(tur == "image/png" && v.starts_with(b"\x89PNG"), "{b:?}");
+        }
+        // Uygun boyuttaki PNG ve JPEG olduğu gibi kalır.
+        let png = kodla(&rgba, image::ImageFormat::Png);
+        assert_eq!(logoyu_hazirla(&png).expect("png"), (png.clone(), "image/png"));
+        let jpg = kodla(&image::DynamicImage::ImageRgb8(rgba.to_rgb8()), image::ImageFormat::Jpeg);
+        assert_eq!(logoyu_hazirla(&jpg).expect("jpg"), (jpg.clone(), "image/jpeg"));
+        // Büyük resim oranı korunarak küçültülür.
+        let buyuk = image::DynamicImage::ImageRgb8(image::RgbImage::new(2000, 800));
+        let (v, _) = logoyu_hazirla(&kodla(&buyuk, image::ImageFormat::Png)).expect("büyük");
+        assert_eq!(resim_boyutu(&v), Some((480, 192)));
+        // Resim olmayan dosya reddedilir.
+        assert!(logoyu_hazirla(b"merhaba").is_err());
     }
 }
