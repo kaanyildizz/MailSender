@@ -7,7 +7,7 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 
 - Kullanıcıya yönelik belgeler: `README.md`, `docs/KURULUM.md`, `docs/KULLANIM.md`. Davranış değişince bunları da güncelle.
 - Sürüm **1.0.0'da kalır** (ürün henüz yayınlanmadı; kullanıcı ara sürüm numarasını reddetti).
-- MERBİS'e özel eski uygulama **ayrı projedir**: `C:\ClaudeMD\MERBISMAILSENDER` (GitHub `kaanyildizz/MerbisMailSender`, özel). Ona dokunma, bu repoya kod taşıma.
+- MERBİS'e özel eski uygulama **ayrı projedir**: `C:\ClaudeMD\MERBIS\MailSender` (GitHub `kaanyildizz/MerbisMailSender`, özel). Ona dokunma, bu repoya kod taşıma.
 
 ## Ürün kararları (kullanıcının, değiştirme)
 
