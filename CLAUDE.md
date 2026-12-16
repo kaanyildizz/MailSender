@@ -68,16 +68,20 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 
 ## Her değişikliğin sonu (kullanıcı istemeden yapılır)
 
+Tek klasör: `dist\MailSender-1.0.0` hem paketin içeriği hem de kullanıcının bilgisayarında servisin çalıştığı kurulumdur. Ayrı bir "canli" klasörü ve güncelleme betiği **yoktur** (kullanıcı kaldırttı).
+
 1. Commit (Türkçe mesaj) ve `git -c credential.helper=manager push origin main`.
-2. Paket: `dist/_paket/MailSender-1.0.0` (exe, `docs/KURULUM.md`, `docs/KULLANIM.md`, `varliklar/yazitipi/LICENSE_DEJAVU.txt`) → `dist\MailSender-1.0.0.zip` → `indir/` klasörüne kopyala (indirme paketi repoda, `main`'de).
-3. Exe ve belgeleri `canli\yeni`'ye koy.
-4. MailSender penceresi açık değilse `canli\guncelle.ps1`'i yönetici olarak başlat:
-   `Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoExit','-NoProfile','-File','"C:\ClaudeMD\MAILSENDER\canli\guncelle.ps1"'`
-   Kullanıcı yalnızca Windows onayına Evet der; güncelleme penceresine tıklarsa betik duraklar (Esc ile devam).
-5. Doğrula: `canli\MailSender\MailSender.exe` özeti yeni exe ile aynı, servis RUNNING, log'da beklenen satırlar.
+2. `dist\MailSender-1.0.0`'ı güncelle:
+   - Çalışan exe üzerine yazılamaz ama yeniden adlandırılabilir: `MailSender.exe` → `MailSender.eski.exe` (varsa eskisini önce sil), sonra yeni `target\release\MailSender.exe`'yi koy.
+   - `docs\KURULUM.md`, `docs\KULLANIM.md`, `varliklar\yazitipi\LICENSE_DEJAVU.txt` dosyalarını aynı alt klasörlere kopyala.
+3. Zip'i **yalnızca paket dosyalarından** üret (exe, `docs\`, `varliklar\`); `config.toml`, `logs\`, `veri\`, `logo.*`, `*.eski.exe` asla zip'e girmez. Klasör adı zip içinde `MailSender-1.0.0\` olsun. Zip'i `dist\MailSender-1.0.0.zip` ve `indir\MailSender-1.0.0.zip` olarak koy (indirme paketi repoda, `main`'de).
+4. Servisi yeniden başlat (tek Windows onayı):
+   `Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-Command','Restart-Service MailSender'`
+   Açık bir MailSender penceresi eski exe ile çalışmaya devam eder; kullanıcıya kapatıp yeniden açmasını söyle.
+5. Doğrula: çalışan servis sürecinin exe'si `dist\MailSender-1.0.0\MailSender.exe`, özeti yeni exe ile aynı, servis RUNNING, log'da beklenen satırlar.
 
-## Canlı kurulum (kullanıcının kendi bilgisayarı)
+## Kullanıcının kurulumu (kendi bilgisayarı)
 
-- `canli\MailSender`: servis buradan çalışır. `config.toml` ACL ile kilitli, okunamaz. Loglar (`logs\`) ve `veri\mailsender.db` okunabilir; DB'yi yalnızca salt okunur aç (`file:...?mode=ro`).
+- `dist\MailSender-1.0.0`: servis (`NT SERVICE\MailSender`) buradan çalışır; kullanıcı testlerini de buradaki son sürümle yapar. `config.toml` ACL ile kilitli, okunamaz. Loglar (`logs\`) ve `veri\mailsender.db` okunabilir; DB'yi yalnızca salt okunur aç (`file:...?mode=ro`).
+- `dist\MailSender-1.0.0` klasörünü silme veya yeniden oluşturma; içindeki çalışma dosyaları (ayarlar, gönderim kayıtları, loglar) kullanıcının.
 - Claude yönetici değil; yükseltilmiş adımları kullanıcı onaylar.
-- `dist\MailSender-1.0.0` klasörünü silme.
