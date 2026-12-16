@@ -811,7 +811,7 @@ pub async fn smtp_test(yap: &Yapilandirma, alici: &str) -> Result<()> {
         ..Kural::default()
     };
     let logo = mail::logo_yukle(&yap.kurum);
-    let icerik = sablon::olustur_kayit(&yap.kurum, &k, &sablon::Degerler::new(), logo.is_some());
+    let icerik = sablon::olustur_kayit(&yap.kurum, &k, &sablon::Degerler::new(), logo.as_ref());
     test_adresine_gonder(yap, &icerik, logo.as_ref(), alici).await
 }
 

@@ -47,6 +47,61 @@ pub async fn baglan(v: &Veritabani) -> Result<Client> {
     Ok(istemci)
 }
 
+/// Bağlantı veya sorgu hatasında kullanıcıya ne yapması gerektiği. Sunucu
+/// mesajları sunucunun dilinde gelebildiği için SQLSTATE koduna ve işletim
+/// sistemi hata türüne bakılır, metne değil.
+pub fn hata_ipucu(e: &anyhow::Error) -> Option<&'static str> {
+    use std::io::ErrorKind;
+    for x in e.chain() {
+        if let Some(pg) = x.downcast_ref::<tokio_postgres::Error>()
+            && let Some(kod) = pg.code()
+        {
+            let ipucu = match kod.code() {
+                "28P01" => "Kullanıcı adı veya şifre yanlış. Bilgileri veritabanı yöneticisinden teyit edin.",
+                "28000" => "Veritabanı sunucusu bu bilgisayardan gelen bağlantıya izin vermiyor. Veritabanı yöneticisinden, bu bilgisayarın IP adresini bu kullanıcı ve veritabanı için pg_hba.conf dosyasına eklemesini isteyin.",
+                "3D000" => "Bu adda bir veritabanı yok. Veritabanı adını kontrol edin (büyük/küçük harf fark eder).",
+                "42501" => "Kullanıcının bu veritabanına veya tablolara erişim yetkisi yok. Veritabanı yöneticisinden gerekli tablolar için SELECT (ve veritabanı için CONNECT) yetkisi isteyin.",
+                "53300" => "Veritabanı sunucusunda bağlantı sınırı dolu. Biraz sonra tekrar deneyin; sürerse veritabanı yöneticisine bildirin.",
+                _ => continue,
+            };
+            return Some(ipucu);
+        }
+        if let Some(io) = x.downcast_ref::<std::io::Error>() {
+            if matches!(io.raw_os_error(), Some(11001 | 11004)) {
+                return Some("Sunucu adı bulunamadı. Sunucu adını veya IP adresini kontrol edin.");
+            }
+            match io.kind() {
+                ErrorKind::ConnectionRefused => {
+                    return Some("Sunucuya ulaşıldı ama bu portta PostgreSQL yanıt vermiyor. Portu (genelde 5432) kontrol edin. Doğruysa PostgreSQL'in çalıştığını ve dışarıdan bağlantı kabul ettiğini (listen_addresses) veritabanı yöneticisine sorun.");
+                }
+                ErrorKind::TimedOut => {
+                    return Some("Sunucuya ulaşılamadı (zaman aşımı). Sunucu adresini kontrol edin. Doğruysa aradaki güvenlik duvarının bu bilgisayardan veritabanı portuna izin verdiğini BT ile kontrol edin.");
+                }
+                _ => {}
+            }
+        }
+    }
+    if format!("{e:#}").contains("password missing") {
+        return Some("Bu kullanıcı için şifre gerekiyor. Şifre alanını doldurun.");
+    }
+    None
+}
+
+/// Hatanın kullanıcıya gösterilecek metni. Sunucu giriş sırasındaki hata
+/// mesajını kendi dilinde ve kodlamasında gönderir; Türkçe sunucularda metin
+/// bozuk gelir (\u{FFFD}). O durumda bozuk metin yerine hata kodu yazılır.
+pub fn hata_metni(e: &anyhow::Error) -> String {
+    let m = format!("{e:#}");
+    if !m.contains('\u{FFFD}') {
+        return m;
+    }
+    let kod = e.chain().find_map(|x| x.downcast_ref::<tokio_postgres::Error>().and_then(|p| p.code()).map(|c| c.code().to_string()));
+    match kod {
+        Some(k) => format!("{e}: sunucu hata kodu {k}"),
+        None => m,
+    }
+}
+
 fn refler(p: &[String]) -> Vec<&(dyn ToSql + Sync)> {
     p.iter().map(|x| x as &(dyn ToSql + Sync)).collect()
 }
@@ -159,7 +214,10 @@ pub struct Kolon {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bicim {
     Metin,
+    /// Tamsayı (ada, parsel, kimlik): olduğu gibi gösterilir.
     Sayi,
+    /// Ondalıklı sayı (numeric, real, double): mailde ve PDF'te Türkçe biçimde (2.300,25).
+    Ondalik,
     /// Değer "GG.AA.YYYY" biçiminde gelir.
     Tarih,
     /// Değer "GG.AA.YYYY SS:DD" biçiminde gelir.
@@ -167,9 +225,16 @@ pub enum Bicim {
 }
 
 impl Kolon {
+    /// Testler için: veritabanına bağlanmadan kolon.
+    #[cfg(test)]
+    pub fn deneme(ad: &str, tur_adi: &str, oid: u32) -> Self {
+        Self { ad: ad.into(), tur_adi: tur_adi.into(), varsayilan: true, tur: format!("pg_catalog.{tur_adi}"), oid }
+    }
+
     pub fn bicim(&self) -> Bicim {
         match self.oid {
-            20 | 21 | 23 | 700 | 701 | 1700 => Bicim::Sayi,
+            20 | 21 | 23 => Bicim::Sayi,
+            700 | 701 | 1700 => Bicim::Ondalik,
             1082 => Bicim::Tarih,
             1114 | 1184 => Bicim::TarihSaat,
             _ => Bicim::Metin,
@@ -422,3 +487,40 @@ pub async fn sayim(c: &Client, plan: &Plan) -> Result<Sayim> {
     Ok(Sayim { eslesen, kaynak: Some(kaynak), kosullar })
 }
 
+
+#[cfg(test)]
+mod ipucu_testleri {
+    use super::*;
+
+    fn dene(sunucu: &str, port: u16, kullanici: &str, sifre: &str) -> (String, Option<&'static str>) {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let v = Veritabani {
+            sunucu: sunucu.into(),
+            port,
+            veritabani: "testkadikoy".into(),
+            kullanici: kullanici.into(),
+            sifre: sifre.into(),
+        };
+        let e = rt.block_on(baglan(&v)).err().expect("bağlanmamalı");
+        (format!("{e:#}"), hata_ipucu(&e))
+    }
+
+    #[test]
+    fn kapali_port() {
+        let (m, i) = dene("127.0.0.1", 1, "x", "x");
+        assert!(i.is_some_and(|i| i.contains("Portu")), "{m}");
+    }
+
+    /// Ağ ve yerel PostgreSQL gerektirir: cargo test ipucu_agi -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn ipucu_agi() {
+        for (s, p, k, sf) in [("yok-sunucu.invalid", 5432, "x", "x"), ("127.0.0.1", 5432, "mailsender_deneme_yok", "yanlis"), ("127.0.0.1", 5432, "mailsender_deneme_yok", "")] {
+            let (m, i) = dene(s, p, k, sf);
+            println!("{s}:{p} {k}\n  hata: {m}\n  ipucu: {i:?}");
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let v = Veritabani { sunucu: s.into(), port: p, veritabani: "testkadikoy".into(), kullanici: k.into(), sifre: sf.into() };
+            println!("  gösterilen: {}", hata_metni(&rt.block_on(baglan(&v)).err().unwrap()));
+        }
+    }
+}

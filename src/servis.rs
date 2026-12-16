@@ -104,6 +104,25 @@ pub fn durum() -> Result<Option<ServiceState>> {
     }
 }
 
+/// Kurulu servisin çalıştırdığı exe'nin yolu (servis başka bir klasörden
+/// kurulmuş olabilir). None = kurulu değil.
+pub fn kurulu_exe() -> Result<Option<std::path::PathBuf>> {
+    let y = yonetici(ServiceManagerAccess::CONNECT)?;
+    match y.open_service(SERVIS_ADI, ServiceAccess::QUERY_CONFIG) {
+        Ok(s) => {
+            // Komut satırı: "C:\...\MailSender.exe" --servis
+            let satir = s.query_config().context("Servis ayarı okunamadı")?.executable_path.to_string_lossy().into_owned();
+            let yol = match satir.strip_prefix('"') {
+                Some(r) => r.split('"').next().unwrap_or(r).to_string(),
+                None => satir.split(" --").next().unwrap_or(&satir).trim().to_string(),
+            };
+            Ok(Some(yol.into()))
+        }
+        Err(windows_service::Error::Winapi(e)) if e.raw_os_error() == Some(1060) => Ok(None),
+        Err(e) => Err(e).context("Servis ayarı okunamadı"),
+    }
+}
+
 pub fn durum_metni(d: Option<ServiceState>) -> &'static str {
     match d {
         None => "Kurulu değil",

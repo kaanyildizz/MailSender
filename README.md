@@ -20,9 +20,8 @@ Paketin içinde `MailSender.exe`, kurulum ve kullanım kılavuzları (`docs\KURU
 
 1. `MailSender-1.0.0.zip` dosyasını indirin (bkz. İndirme) ve sunucuda kalıcı bir klasöre açın (ör. `D:\Uygulamalar\MailSender-1.0.0`).
 2. Veritabanı yöneticisinden yalnızca SELECT yetkisi olan bir kullanıcı isteyin ([KURULUM.md – Veritabanı kullanıcısı](docs/KURULUM.md#2-veritabanı-kullanıcısı)).
-3. `MailSender.exe`'yi çalıştırın (yönetici onayı ister). **Veritabanı**, **E-posta** ve **Kurum** sayfalarını doldurup **Kaydet**'e basın.
-4. **Mailler** sayfasında **Yeni mail** ile tabloyu, koşulları, alıcıları ve mail içeriğini girin. **Eşleşen kayıtları say** ve **Örnek mail gönder** ile deneyin.
-5. **Servis** sayfasında **Servisi kur**'a basın.
+3. `MailSender.exe`'yi çalıştırın (yönetici onayı ister). Açılan **kurulum sihirbazı** sizi adım adım geçirir: Veritabanı (bağlantı testi), E-posta (test maili), Kurum (logo ve önizleme), Servis (tek tıkla kurulum). **Geri** ve **İleri** ile adımlar arasında gezinebilirsiniz; test başarısız olursa ne yapmanız gerektiği yazar.
+4. Sihirbazın sonunda **İlk maili oluştur** ile maili yine adım adım tanımlayın: veri kaynağı, koşullar, gönderim ve alıcılar, içerik. Son adımda **Örnek mail gönder** ile deneyip maili aktif edin.
 
 Ayrıntılar:
 
@@ -33,7 +32,7 @@ Ayrıntılar:
 
 Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar kayıt yer alır (varsayılan 20, en fazla 200). Kayıt daha fazlaysa tablonun altında "Tabloda N kaydın ilk 20 tanesi gösterilmektedir." notu çıkar. Kayıtların tamamı her zaman Excel ve PDF ekindedir. Tablo, mesajda `{{tablo}}` yazdığınız yere gelir; yazmazsanız mesajın altına gelir. Mail, ekler dahil E-posta sayfasındaki boyut sınırını (varsayılan 20 MB) geçmez.
 
-Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır.
+Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır, telefonda kendi içinde yana kayar. Ondalıklı sayılar Türkçe biçimde (`2.300,25`) yazılır. Gmail'in büyük mailleri kısaltmaması için mail gövdesi 80 KB ile sınırlıdır; çok kolonlu tablolarda bu yüzden daha az kayıt gösterilebilir.
 
 Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Her mailde iki gönderim ayrı ayrı açılabilir:
 

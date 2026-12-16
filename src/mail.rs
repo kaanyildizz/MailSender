@@ -98,6 +98,19 @@ impl Logo {
         &self.veri
     }
 
+    /// Resmin piksel boyutu (genişlik, yükseklik). Outlook resmi yalnızca
+    /// HTML'deki width/height özniteliklerine göre çizer; ikisi birden
+    /// verilmezse logo gerilir. PNG, JPEG ve GIF başlığından okunur.
+    pub fn boyut(&self) -> Option<(u32, u32)> {
+        resim_boyutu(&self.veri)
+    }
+
+    /// Testler için: verilen PNG verisiyle logo.
+    #[cfg(test)]
+    pub fn deneme_png(veri: Vec<u8>) -> Self {
+        Self { veri, tur: ContentType::parse("image/png").expect("tür") }
+    }
+
     /// PDF'e gömülebilen tür: "png" veya "jpeg".
     pub fn pdf_turu(&self) -> Option<&'static str> {
         if self.tur == ContentType::parse("image/png").ok()? {
@@ -108,6 +121,43 @@ impl Logo {
             None
         }
     }
+}
+
+/// PNG, JPEG veya GIF dosyasının piksel boyutu.
+pub fn resim_boyutu(v: &[u8]) -> Option<(u32, u32)> {
+    let be16 = |i: usize| -> Option<u32> { Some(u16::from_be_bytes([*v.get(i)?, *v.get(i + 1)?]) as u32) };
+    let boyut = |w: u32, h: u32| (w > 0 && h > 0).then_some((w, h));
+    if v.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let w = u32::from_be_bytes(v.get(16..20)?.try_into().ok()?);
+        let h = u32::from_be_bytes(v.get(20..24)?.try_into().ok()?);
+        return boyut(w, h);
+    }
+    if v.starts_with(b"GIF8") {
+        let w = u16::from_le_bytes([*v.get(6)?, *v.get(7)?]) as u32;
+        let h = u16::from_le_bytes([*v.get(8)?, *v.get(9)?]) as u32;
+        return boyut(w, h);
+    }
+    if v.starts_with(&[0xFF, 0xD8]) {
+        // JPEG: SOFn işaretçisine kadar bölümleri atla.
+        let mut i = 2;
+        while i + 9 < v.len() {
+            if v[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let isaret = v[i + 1];
+            if isaret == 0xFF {
+                i += 1;
+                continue;
+            }
+            let uzunluk = be16(i + 2)? as usize;
+            if matches!(isaret, 0xC0..=0xCF) && !matches!(isaret, 0xC4 | 0xC8 | 0xCC) {
+                return boyut(be16(i + 7)?, be16(i + 5)?);
+            }
+            i += 2 + uzunluk;
+        }
+    }
+    None
 }
 
 /// Kurum logosunu exe dizininden okur. Dosya yoksa veya türü desteklenmiyorsa None.

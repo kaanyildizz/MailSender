@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    ek::{Sutun, binlik},
+    ek::{Sutun, binlik, bolunmez, goster},
     vt::Bicim,
     mail::Logo,
     yapilandirma::{Kural, Kurum},
@@ -23,6 +23,14 @@ pub const LOGO_CID: &str = "kurum-logo";
 pub const ONIZLEME_AZAMI: u32 = 200;
 /// PDF ekine en fazla bu kadar kayıt yazılır (~150 sayfa); tamamı Excel'dedir.
 pub const PDF_AZAMI_SATIR: usize = 5000;
+/// Mail gövdesinin (HTML) en büyük boyutu. Gmail 102 KB'tan büyük gövdeyi
+/// keser ("İleti kısaltıldı"), alt bilgi görünmez. Tablo bu sınıra sığacak
+/// kadar kayıt gösterir; kalanı eklerdedir.
+pub const GOVDE_AZAMI_BAYT: usize = 80 * 1024;
+/// Mailde logonun yüksekliği (piksel).
+const LOGO_YUKSEKLIK: u32 = 64;
+/// Çok geniş logolarda en büyük genişlik (piksel); yükseklik orantılı küçülür.
+const LOGO_AZAMI_GENISLIK: u32 = 320;
 
 /// Metindeki `{{ kolon }}` adları (sırayla, tekrarlar dahil).
 pub fn yer_tutucular(metin: &str) -> Vec<String> {
@@ -149,7 +157,24 @@ pub struct Ek {
 }
 
 /// Kurumsal çerçeve: logo + kurum başlığı, içerik, sabit alt bilgi.
-fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &str) -> String {
+/// Logonun maildeki boyutu: yükseklik 64 px, en-boy oranı korunur. Boyut
+/// okunamazsa yalnızca yükseklik verilir.
+fn logo_olcusu(logo: &Logo) -> (Option<u32>, u32) {
+    match logo.boyut() {
+        Some((w, h)) => {
+            let mut yuk = LOGO_YUKSEKLIK.min(h);
+            let mut gn = ((w as f64) * yuk as f64 / h as f64).round() as u32;
+            if gn > LOGO_AZAMI_GENISLIK {
+                gn = LOGO_AZAMI_GENISLIK;
+                yuk = (((h as f64) * gn as f64 / w as f64).round() as u32).max(1);
+            }
+            (Some(gn.max(1)), yuk)
+        }
+        None => (None, LOGO_YUKSEKLIK),
+    }
+}
+
+fn cerceve(kurum: &Kurum, konu: &str, logo: Option<&Logo>, genislik: u32, icerik: &str) -> String {
     let (alt1, alt2) = alt_bilgi_satirlari(kurum);
     let mut h = String::new();
     h.push_str(
@@ -160,39 +185,40 @@ fn cerceve(kurum: &Kurum, konu: &str, logo_var: bool, genislik: u32, icerik: &st
     h.push_str(&format!(
         "<body style=\"margin:0;padding:0;background-color:{ZEMIN};{YAZI_TIPI}color:{YAZI};\">\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:{ZEMIN};\"><tr>\
-         <td align=\"center\" style=\"padding:24px 12px;\">\
-         <table role=\"presentation\" width=\"{genislik}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:{genislik}px;background-color:#ffffff;border:1px solid {CIZGI};\">"
+         <td align=\"center\" style=\"padding:20px 8px;\">\
+         <table role=\"presentation\" width=\"{genislik}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:{genislik}px;table-layout:fixed;background-color:#ffffff;border:1px solid {CIZGI};\">"
     ));
-    h.push_str(&format!("<tr><td align=\"center\" style=\"{YAZI_TIPI}color:{SIYAH};padding:24px 24px 16px 24px;\">"));
-    if logo_var {
+    // Kompakt üst bilgi: Outlook'un önizleme bölmesinde ilk ekranda mesaj da görünsün.
+    h.push_str(&format!("<tr><td align=\"center\" style=\"{YAZI_TIPI}color:{SIYAH};padding:18px 24px 14px 24px;\">"));
+    if let Some(l) = logo {
+        let (gn, yuk) = logo_olcusu(l);
+        let (gen_oz, gen_css) = match gn {
+            Some(g) => (format!(" width=\"{g}\""), format!("width:{g}px;")),
+            None => (String::new(), String::new()),
+        };
         h.push_str(&format!(
-            "<img src=\"cid:{LOGO_CID}\" height=\"96\" alt=\"{}\" style=\"display:block;border:0;margin:0 auto 14px auto;max-height:96px;\">",
+            "<img src=\"cid:{LOGO_CID}\"{gen_oz} height=\"{yuk}\" alt=\"{}\" style=\"display:block;border:0;outline:none;margin:0 auto 10px auto;{gen_css}height:{yuk}px;\">",
             html_kacis(&kurum.bakanlik_adi)
         ));
     }
+    let satir = |boyut: u32, kalin: bool, ust: u32, metin: &str| {
+        let agirlik = if kalin { "font-weight:bold;" } else { "" };
+        format!("<div style=\"{YAZI_TIPI}font-size:{boyut}px;line-height:{}px;{agirlik}margin-top:{ust}px;color:{SIYAH};\">{}</div>", boyut + 5, html_kacis(metin))
+    };
     if !kurum.bakanlik_adi.trim().is_empty() {
-        h.push_str(&format!(
-            "<div style=\"{YAZI_TIPI}font-size:16px;font-weight:bold;color:{SIYAH};\">{}</div>",
-            html_kacis(kurum.bakanlik_adi.trim())
-        ));
+        h.push_str(&satir(15, true, 0, kurum.bakanlik_adi.trim()));
     }
     if !kurum.mudurluk_adi.trim().is_empty() {
-        h.push_str(&format!("<div style=\"{YAZI_TIPI}font-size:14px;margin-top:4px;color:{SIYAH};\">{}</div>", html_kacis(kurum.mudurluk_adi.trim())));
+        h.push_str(&satir(13, false, 2, kurum.mudurluk_adi.trim()));
     }
     if !kurum.kurum_adi.trim().is_empty() {
-        h.push_str(&format!(
-            "<div style=\"{YAZI_TIPI}font-size:13px;margin-top:4px;color:{SIYAH};\">{}</div>",
-            html_kacis(kurum.kurum_adi.trim())
-        ));
+        h.push_str(&satir(13, false, 1, kurum.kurum_adi.trim()));
     }
     if !kurum.uygulama_adi.trim().is_empty() {
-        h.push_str(&format!(
-            "<div style=\"{YAZI_TIPI}font-size:13px;font-weight:bold;color:{SIYAH};margin-top:10px;\">{}</div>",
-            html_kacis(kurum.uygulama_adi.trim())
-        ));
+        h.push_str(&satir(12, true, 6, kurum.uygulama_adi.trim()));
     }
     h.push_str("</td></tr>");
-    h.push_str(&format!("<tr><td style=\"border-top:1px solid {CIZGI};padding:20px 32px 8px 32px;{YAZI_TIPI}font-size:14px;line-height:21px;color:{YAZI};\">"));
+    h.push_str(&format!("<tr><td style=\"border-top:1px solid {CIZGI};padding:18px 24px 6px 24px;{YAZI_TIPI}font-size:14px;line-height:21px;color:{YAZI};\">"));
     h.push_str(icerik);
     h.push_str("</td></tr>");
     h.push_str(&format!(
@@ -232,7 +258,7 @@ fn tek_satir_konu(s: String) -> String {
 }
 
 /// Tek kayıtlık mail (SMTP test maili).
-pub fn olustur_kayit(kurum: &Kurum, kural: &Kural, d: &Degerler, logo_var: bool) -> Icerik {
+pub fn olustur_kayit(kurum: &Kurum, kural: &Kural, d: &Degerler, logo: Option<&Logo>) -> Icerik {
     let konu = tek_satir_konu(doldur_metin(&kural.konu, d));
 
     // Düğme: yazı ve link dolu, link (değerler yerleştirildikten sonra) http(s) ile başlıyorsa.
@@ -274,7 +300,7 @@ pub fn olustur_kayit(kurum: &Kurum, kural: &Kural, d: &Degerler, logo_var: bool)
             html_kacis(yazi)
         ));
     }
-    let html = cerceve(kurum, &konu, logo_var, 600, &ic);
+    let html = cerceve(kurum, &konu, logo, 600, &ic);
 
     let mut m = metin_basi(kurum);
     m.push_str(doldur_metin(&kural.govde, d).replace("\r\n", "\n").trim());
@@ -304,48 +330,81 @@ pub fn simdi_metin() -> (String, String) {
     (t.format(&g).unwrap_or_default(), t.format(&d).unwrap_or_default())
 }
 
-/// Liste mailinde gösterilen önizleme tablosu.
-fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> String {
+/// Liste mailinde gösterilen önizleme tablosu. Satırlar `butce` bayta
+/// sığdığı kadar eklenir (en az bir satır). (HTML, gösterilen kayıt sayısı) döner.
+fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler], butce: usize, alan_genisligi: u32) -> (String, usize) {
     // Sıkı veri tablosu: e-posta istemcileri (Outlook dahil) betik ve dış stil
     // çalıştırmadığı için biçim satır içi verilir. Tablo mesaj alanının tüm
     // genişliğini kaplar. Outlook satır yüksekliğini ve yazı tipini tablodan
-    // hücreye aktarmadığı için bunlar her hücrede ayrıca verilir.
+    // hücreye aktarmadığı için bunlar her hücrede ayrıca verilir. Dar ekranda
+    // (telefon) tablo kendi kutusunda yana kayar; mailin geri kalanı taşmaz.
+    // En az genişlik, dar ekranda kolonların harf harf ezilmesini önler.
+    let en_az = (sutunlar.len() as u32 * 95).min(alan_genisligi);
     let mut ic = format!(
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         style=\"width:100%;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;margin:4px 0 0 0;border:1px solid {CIZGI};\">"
+        "<div style=\"width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;min-width:{en_az}px;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;margin:4px 0 0 0;border:1px solid {CIZGI};\">"
     );
     let metin = format!("{YAZI_TIPI}font-size:13px;line-height:17px;mso-line-height-rule:exactly;");
+    let sayi_mi = |s: &Sutun| matches!(s.bicim, Bicim::Sayi | Bicim::Ondalik);
     ic.push_str("<tr>");
-    // Sayı ve tarihler bölünmez; uzun metinler yalnızca gerekirse satır kırar.
-    let hucre_stili = |s: &Sutun| match s.bicim {
-        Bicim::Sayi => ("right", "white-space:nowrap;"),
-        Bicim::Tarih | Bicim::TarihSaat => ("left", "white-space:nowrap;"),
-        Bicim::Metin => ("left", "overflow-wrap:break-word;word-wrap:break-word;"),
-    };
     for s in sutunlar {
+        let hiza = if sayi_mi(s) { "right" } else { "left" };
         ic.push_str(&format!(
-            "<th align=\"{0}\" style=\"{metin}text-align:{0};background-color:{LACIVERT};color:#ffffff;padding:7px 8px;border:1px solid {LACIVERT};font-weight:bold;white-space:nowrap;\">{1}</th>",
-            hucre_stili(s).0,
+            "<th align=\"{hiza}\" style=\"{metin}text-align:{hiza};background-color:{LACIVERT};color:#ffffff;padding:7px 8px;border:1px solid {LACIVERT};font-weight:bold;white-space:nowrap;\">{}</th>",
             html_kacis(&s.baslik)
         ));
     }
     ic.push_str("</tr>");
+    let kapanis = "</table></div>";
+    let mut gosterilen = 0;
     for (i, d) in kayitlar.iter().enumerate() {
         let zemin = if i % 2 == 1 { ZEBRA } else { "#ffffff" };
-        ic.push_str(&format!("<tr style=\"background-color:{zemin};\">"));
+        let mut satir = format!("<tr style=\"background-color:{zemin};\">");
         for s in sutunlar {
-            let v = d.get(&s.kolon).cloned().flatten().unwrap_or_default();
-            let (hiza, ek) = hucre_stili(s);
+            let v = goster(s.bicim, &d.get(&s.kolon).cloned().flatten().unwrap_or_default());
+            // Outlook (Word) hizayı yalnızca stildeki text-align'dan alır.
+            let (hiza, hiza_css) = if sayi_mi(s) { ("right", "text-align:right;") } else { ("left", "") };
+            // Sayı, tarih ve boşluksuz kısa değerler (ruhsat no, kod) bölünmez;
+            // uzun metinler yalnızca gerekirse satır kırar.
+            let kirma = if !matches!(s.bicim, Bicim::Metin) || bolunmez(&v) {
+                "white-space:nowrap;"
+            } else {
+                "overflow-wrap:break-word;word-wrap:break-word;"
+            };
             // Boş hücre Outlook'ta satırı yükseltir; boşluk karakteri konur.
             let icerik = if v.trim().is_empty() { "&nbsp;".to_string() } else { html_kacis(&v) };
-            ic.push_str(&format!(
-                "<td align=\"{hiza}\" valign=\"top\" style=\"{metin}text-align:{hiza};color:{YAZI};padding:5px 8px;border:1px solid {CIZGI};{ek}\">{icerik}</td>"
+            satir.push_str(&format!(
+                "<td align=\"{hiza}\" valign=\"top\" style=\"{metin}{hiza_css}color:{YAZI};padding:5px 8px;border:1px solid {CIZGI};{kirma}\">{icerik}</td>"
             ));
         }
-        ic.push_str("</tr>");
+        satir.push_str("</tr>");
+        if gosterilen > 0 && ic.len() + satir.len() + kapanis.len() > butce {
+            break;
+        }
+        ic.push_str(&satir);
+        gosterilen += 1;
     }
-    ic.push_str("</table>");
-    ic
+    ic.push_str(kapanis);
+    (ic, gosterilen)
+}
+
+/// Ondalık türündeki (numeric) bir kolonun hiçbir değerinde ondalık kısım
+/// yoksa (ör. numeric tipte objectid, ada, kimlik no) kolon tamsayı sayılır:
+/// mailde, PDF'te ve Excel'de binlik ayraç almadan olduğu gibi gösterilir.
+fn tamsayi_kolonlari(sutunlar: &[Sutun], kayitlar: &[&Degerler]) -> Vec<Sutun> {
+    sutunlar
+        .iter()
+        .map(|s| {
+            let ondalik_var = || kayitlar.iter().any(|d| d.get(&s.kolon).and_then(|v| v.as_deref()).is_some_and(|v| v.contains('.')));
+            if s.bicim == Bicim::Ondalik && !ondalik_var() { Sutun { bicim: Bicim::Sayi, ..s.clone() } } else { s.clone() }
+        })
+        .collect()
+}
+
+/// Mailin genişliği: çok kolonlu tablolarda geniş.
+fn mail_genisligi(sutunlar: &[Sutun]) -> u32 {
+    if sutunlar.len() > 4 { 960 } else { 700 }
 }
 
 /// Ek dosyayı bütçeye sığdırır: sığmazsa kayıt sayısını azaltarak yeniden
@@ -383,13 +442,25 @@ pub fn olustur_liste(
     azami_bayt: usize,
 ) -> Icerik {
     let n = kayitlar.len();
+    let sutunlar = &tamsayi_kolonlari(sutunlar, kayitlar);
     let mut ozel = Degerler::new();
     ozel.insert("kayit_sayisi".into(), Some(binlik(n)));
     ozel.insert("tarih".into(), Some(bugun()));
     let konu = tek_satir_konu(doldur_metin(&kural.konu, &ozel));
     let onizleme = (kural.onizleme_sayisi.clamp(1, ONIZLEME_AZAMI)) as usize;
-    let gosterilen = n.min(onizleme);
-    let tablo = (n > 0).then(|| tablo_html(sutunlar, &kayitlar[..gosterilen]));
+    // Tablo, mesajdaki ilk {{tablo}} yerine; yoksa mesajın altına gelir.
+    // Diğer {{tablo}} yer tutucuları boş kalır.
+    let (once, sonra) = tablo_yerinden_bol(&kural.govde).unwrap_or((&kural.govde, ""));
+    let once_html = govde_html(once, &ozel);
+    let sonra_html = govde_html(sonra, &ozel);
+    // Gmail sınırı: çerçeve, mesaj ve not için pay bırakılıp kalan yer tabloya verilir.
+    let tablo_butcesi = GOVDE_AZAMI_BAYT.saturating_sub(once_html.len() + sonra_html.len() + 8 * 1024);
+    let (tablo, gosterilen) = if n > 0 {
+        let (t, g) = tablo_html(sutunlar, &kayitlar[..n.min(onizleme)], tablo_butcesi, mail_genisligi(sutunlar) - 48);
+        (Some(t), g)
+    } else {
+        (None, 0)
+    };
 
     // Ekler
     let mut ekler = Vec::new();
@@ -472,19 +543,15 @@ pub fn olustur_liste(
         ),
         Some(t) => t.clone(),
     };
-    // Tablo, mesajdaki ilk {{tablo}} yerine; yoksa mesajın altına gelir.
-    // Diğer {{tablo}} yer tutucuları boş kalır.
-    let (once, sonra) = tablo_yerinden_bol(&kural.govde).unwrap_or((&kural.govde, ""));
-    let mut ic = govde_html(once, &ozel);
+    let mut ic = once_html;
     ic.push_str(&tablo_blogu);
-    let sonra_html = govde_html(sonra, &ozel);
     if !sonra_html.is_empty() {
         // Tablo ile ardından gelen metin arasında boşluk (Outlook kenar boşluğunu tabloda yok sayar).
         ic.push_str("<div style=\"height:14px;line-height:14px;font-size:1px;\">&nbsp;</div>");
         ic.push_str(&sonra_html);
     }
-    let genislik = if sutunlar.len() > 4 { 960 } else { 700 };
-    let html = cerceve(kurum, &konu, logo.is_some(), genislik, &ic);
+    let genislik = mail_genisligi(sutunlar);
+    let html = cerceve(kurum, &konu, logo, genislik, &ic);
 
     let mut m = metin_basi(kurum);
     let govde_metin = doldur_metin(once, &ozel);
@@ -498,7 +565,7 @@ pub fn olustur_liste(
     for d in kayitlar.iter().take(gosterilen) {
         let parcalar: Vec<String> = sutunlar
             .iter()
-            .map(|s| format!("{}: {}", s.baslik, d.get(&s.kolon).cloned().flatten().unwrap_or_default()))
+            .map(|s| format!("{}: {}", s.baslik, goster(s.bicim, &d.get(&s.kolon).cloned().flatten().unwrap_or_default())))
             .collect();
         m.push_str(&format!("- {}\n", parcalar.join(" | ")));
     }
@@ -538,7 +605,7 @@ mod testler {
             buton_linki: "javascript:alert(1)".into(),
             ..Kural::default()
         };
-        let i = olustur_kayit(&Kurum { uygulama_adi: "Uyg".into(), bakanlik_adi: "B".into(), ..Kurum::default() }, &kural, &d, false);
+        let i = olustur_kayit(&Kurum { uygulama_adi: "Uyg".into(), bakanlik_adi: "B".into(), ..Kurum::default() }, &kural, &d, None);
         assert_eq!(i.konu, "Merhaba <b>Ali</b> & \"x\"  X");
         assert!(i.html.contains("&lt;b&gt;Ali&lt;/b&gt; &amp; &quot;x&quot;"));
         assert!(i.html.contains("&lt;i&gt;metin&lt;/i&gt;"));
@@ -548,7 +615,7 @@ mod testler {
         let k2 = Kural { buton_yazisi: "Aç".into(), buton_linki: "{{link}}".into(), ..Kural::default() };
         let mut d2 = Degerler::new();
         d2.insert("link".into(), Some("javascript:alert(1)".into()));
-        let i2 = olustur_kayit(&Kurum::default(), &k2, &d2, false);
+        let i2 = olustur_kayit(&Kurum::default(), &k2, &d2, None);
         assert!(!i2.html.contains("javascript") && !i2.html.contains("href"), "kolondan gelen javascript linki düğme olmamalı");
         assert!(i.html.contains("Bu e-posta Uyg tarafından gönderilmektedir. Lütfen yanıtlamayınız.<br>B"));
         assert!(i.metin.contains("Ad: <b>Ali</b>"));
@@ -616,6 +683,148 @@ mod testler {
         assert_eq!(i.ekler.len(), 1);
         assert!(boyut(&i) < sinir, "{}", boyut(&i));
         assert!(i.html.contains("Mail boyutu sınırı (150 KB) nedeniyle ekteki Excel dosyası ilk "), "Excel kırpılmalı");
+    }
+
+    /// 3:1 oranlı PNG başlığı (yalnızca boyut okunur).
+    fn png_basligi(w: u32, h: u32) -> Vec<u8> {
+        let mut v = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        v.extend_from_slice(&w.to_be_bytes());
+        v.extend_from_slice(&h.to_be_bytes());
+        v.extend_from_slice(&[8, 6, 0, 0, 0]);
+        v
+    }
+
+    #[test]
+    fn outlook_gmail_telefon_uyumu() {
+        use crate::{ek::Sutun, vt::Bicim};
+        // Logo: Outlook gerilmesin diye genişlik ve yükseklik birlikte, oran korunur.
+        assert_eq!(crate::mail::resim_boyutu(&png_basligi(600, 200)), Some((600, 200)));
+        let logo = Logo::deneme_png(png_basligi(600, 200));
+        let kural = Kural { ad: "Liste".into(), ..Kural::default() };
+        let sutunlar = vec![
+            Sutun { kolon: "no".into(), baslik: "Ruhsat No".into(), bicim: Bicim::Metin },
+            Sutun { kolon: "alan".into(), baslik: "Alan".into(), bicim: Bicim::Ondalik },
+            Sutun { kolon: "ada".into(), baslik: "Ada".into(), bicim: Bicim::Sayi },
+            Sutun { kolon: "not".into(), baslik: "Not".into(), bicim: Bicim::Metin },
+        ];
+        let mut d = Degerler::new();
+        d.insert("no".into(), Some("YR-2026/00060".into()));
+        d.insert("alan".into(), Some("2300.25".into()));
+        d.insert("ada".into(), Some("12345".into()));
+        d.insert("not".into(), Some("uzun bir açıklama metni".into()));
+        let i = olustur_liste(&Kurum::default(), &kural, &sutunlar, &[&d], Some(&logo), 20 * 1024 * 1024);
+        assert!(i.html.contains("width=\"192\" height=\"64\""), "logo 192x64 olmalı");
+        // Kısa kodlar tireden bölünmez, uzun metin bölünebilir.
+        assert!(i.html.contains("white-space:nowrap;\">YR-2026/00060</td>"));
+        assert!(i.html.contains("word-wrap:break-word;\">uzun bir açıklama metni</td>"));
+        // Ondalık Türkçe biçimde ve sağa yaslı (Outlook stildeki text-align'ı kullanır); tamsayı olduğu gibi.
+        assert!(i.html.contains("text-align:right;color:#1a1a1a;padding:5px 8px;border:1px solid #d4d4d4;white-space:nowrap;\">2.300,25</td>"), "{}", i.html);
+        assert!(i.html.contains(">12345</td>"));
+        // numeric tipte ama tamsayı tutan kolon (objectid, kimlik no) olduğu gibi kalır.
+        let kimlik = vec![Sutun { kolon: "ada".into(), baslik: "Kimlik".into(), bicim: Bicim::Ondalik }];
+        let j = olustur_liste(&Kurum::default(), &kural, &kimlik, &[&d], None, 20 * 1024 * 1024);
+        assert!(j.html.contains(">12345</td>") && !j.html.contains("12.345"), "tamsayı numeric binlik almamalı");
+        assert!(i.metin.contains("Alan: 2.300,25"));
+        // Telefonda tablo kendi kutusunda kayar.
+        assert!(i.html.contains("overflow-x:auto"));
+
+        // Gmail 102 KB'tan büyük gövdeyi keser: 200 kayıt istense de gövde sınırın altında kalır, not yazar.
+        let buyuk = Kural { onizleme_sayisi: 200, ..kural.clone() };
+        let cok: Vec<Degerler> = (0..1250)
+            .map(|n| {
+                let mut d = Degerler::new();
+                d.insert("no".into(), Some(format!("YR-2026/{n:05}")));
+                d.insert("alan".into(), Some("12345.67".into()));
+                d.insert("ada".into(), Some(n.to_string()));
+                d.insert("not".into(), Some("Yapı kullanma izin belgesi başvurusu yapılmış, eksik evrak bekleniyor.".into()));
+                d
+            })
+            .collect();
+        let refler: Vec<&Degerler> = cok.iter().collect();
+        let i = olustur_liste(&Kurum::default(), &buyuk, &sutunlar, &refler, None, 20 * 1024 * 1024);
+        let satir = i.html.matches("<tr style=\"background-color").count();
+        assert!(i.html.len() <= GOVDE_AZAMI_BAYT, "gövde {} bayt", i.html.len());
+        assert!(satir > 20 && satir < 200, "{satir} satır");
+        assert!(i.html.contains(&format!("Tabloda 1.250 kaydın ilk {satir} tanesi gösterilmektedir.")));
+    }
+
+    /// Gözle kontrol için örnek mail (HTML), Excel ve PDF üretir; normal testlerde çalışmaz.
+    /// MS_ORNEK_CIKTI=<klasör> [MS_ORNEK_LOGO=<png>] cargo test ornek_dosyalar -- --ignored
+    #[test]
+    #[ignore]
+    fn ornek_dosyalar() {
+        use crate::{ek::Sutun, vt::Bicim};
+        let cikti = std::path::PathBuf::from(std::env::var("MS_ORNEK_CIKTI").expect("MS_ORNEK_CIKTI gerekli"));
+        std::fs::create_dir_all(&cikti).unwrap();
+        let logo_veri = std::env::var("MS_ORNEK_LOGO")
+            .map(|y| std::fs::read(y).unwrap())
+            .unwrap_or_else(|_| include_bytes!("../varliklar/logo64.png").to_vec());
+        std::fs::write(cikti.join("logo.png"), &logo_veri).unwrap();
+        let logo = Logo::deneme_png(logo_veri);
+        let kurum = Kurum {
+            logo_dosyasi: "logo.png".into(),
+            bakanlik_adi: "Çevre, Şehircilik ve İklim Değişikliği Bakanlığı".into(),
+            mudurluk_adi: "Bilgi İşlem Dairesi Başkanlığı".into(),
+            kurum_adi: "Ankara İl Müdürlüğü".into(),
+            uygulama_adi: "Yapı Ruhsat Takip".into(),
+        };
+        let s = |k: &str, b: &str, bicim| Sutun { kolon: k.into(), baslik: b.into(), bicim };
+        let sutunlar = vec![
+            s("ruhsat_no", "Ruhsat No", Bicim::Metin),
+            s("il", "İl", Bicim::Metin),
+            s("ilce", "İlçe", Bicim::Metin),
+            // numeric tipte tamsayı kolon: ayraçsız kalmalı (mail, Excel, PDF)
+            s("ada", "Ada", Bicim::Ondalik),
+            s("parsel", "Parsel", Bicim::Sayi),
+            s("sahip", "Yapı Sahibi", Bicim::Metin),
+            s("alan", "İnşaat Alanı (m²)", Bicim::Ondalik),
+            s("bitis", "Bitiş Tarihi", Bicim::Tarih),
+            s("aciklama", "Açıklama", Bicim::Metin),
+        ];
+        let iller = ["Ankara", "İstanbul", "İzmir", "Çanakkale", "Şanlıurfa", "Muğla"];
+        let ilceler = ["Çankaya", "Kadıköy", "Karşıyaka", "Merkez", "Eyyübiye", "Bodrum", "Yenimahalle"];
+        let sahipler = ["Ahmet Yılmaz", "Ayşe Öztürk", "Mehmet Çelik", "ÖZDEMİR İNŞAAT TAAHHÜT SANAYİ VE TİCARET LİMİTED ŞİRKETİ"];
+        let kayit = |i: usize| -> Degerler {
+            let mut d = Degerler::new();
+            let mut ekle = |k: &str, v: Option<String>| {
+                d.insert(k.into(), v);
+            };
+            ekle("ruhsat_no", Some(format!("YR-2026/{i:05}")));
+            ekle("il", Some(iller[i % 6].into()));
+            ekle("ilce", Some(ilceler[i % 7].into()));
+            ekle("ada", Some((10_000 + i * 7).to_string()));
+            ekle("parsel", Some((1 + i % 45).to_string()));
+            ekle("sahip", Some(sahipler[i % 4].into()));
+            ekle("alan", Some(format!("{}.{:02}", 80 + (i * 37) % 40000, (i * 7) % 100)));
+            ekle("bitis", Some(format!("{:02}.01.2027", 1 + i % 28)));
+            ekle(
+                "aciklama",
+                match i % 5 {
+                    0 => Some("Yapı kullanma izin belgesi başvurusu yapılmış, eksik evrak (statik proje onayı ve iskele raporu) tamamlanmayı bekliyor.".into()),
+                    1 => None,
+                    _ => Some("Kontrol edildi".into()),
+                },
+            );
+            d
+        };
+        let yaz = |ad: &str, kural: &Kural, kayitlar: &[Degerler]| {
+            let refler: Vec<&Degerler> = kayitlar.iter().collect();
+            let i = olustur_liste(&kurum, kural, &sutunlar, &refler, Some(&logo), 20 * 1024 * 1024);
+            let html = i.html.replace(&format!("cid:{LOGO_CID}"), "logo.png");
+            println!("{ad}: html {} bayt, konu: {}", html.len(), i.konu);
+            std::fs::write(cikti.join(format!("{ad}.html")), html).unwrap();
+            std::fs::write(cikti.join(format!("{ad}.txt")), &i.metin).unwrap();
+            for e in &i.ekler {
+                let uzanti = e.ad.rsplit('.').next().unwrap();
+                std::fs::write(cikti.join(format!("{ad}.{uzanti}")), &e.veri).unwrap();
+            }
+        };
+        let govde = "Sayın Yetkili,\n\nAşağıda yapı ruhsatı süresi önümüzdeki 1 ay içinde dolacak yapılar listelenmiştir.\n\n{{tablo}}\n\nBilgilerinize arz ederim.";
+        let k = Kural { ad: "Ruhsat süresi dolacak yapılar".into(), konu: "Süresi dolacak {{kayit_sayisi}} ruhsat - {{tarih}}".into(), govde: govde.into(), ..Kural::default() };
+        yaz("liste_90", &k, &(0..90).map(kayit).collect::<Vec<_>>());
+        yaz("liste_3", &k, &(0..3).map(kayit).collect::<Vec<_>>());
+        let buyuk = Kural { onizleme_sayisi: 200, ..k.clone() };
+        yaz("liste_1250", &buyuk, &(0..1250).map(kayit).collect::<Vec<_>>());
     }
 
     #[test]

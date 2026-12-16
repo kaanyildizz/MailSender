@@ -31,6 +31,7 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 - Sürüm geçişi **mail göndermez**: eski imza (önek farklı) sessizce benimsenir, eski kuyruk iptal edilir.
 - Koşullar AND ile bağlanır. "kalan süre (tarih)" koşulu (`Islem::KalanSure`): tarih kolonu bugün ile bugün + N gün/hafta/ay/yıl arasında. Geçmiş ve boş tarihler hariç. Yalnızca date/timestamp kolonlarında.
 - Mesajda `{{kayit_sayisi}}`, `{{tarih}}` ve `{{tablo}}` (tablonun yeri; yoksa mesajın altı). Konuda yalnızca ilk ikisi.
+- Mail gövdesi en fazla `GOVDE_AZAMI_BAYT` (80 KB): Gmail ~102 KB'ta keser; tablo sığdığı kadar kayıt gösterir. Ondalıklar (`Bicim::Ondalik`) mailde/PDF'te `2.300,25`; hiç ondalık kısmı olmayan numeric kolon tamsayı sayılır. Logo 64 px, width+height birlikte (Outlook).
 - Eski ayar anahtarları (`gonderim`, `bekleme_sn`, `mevcutlara_gonder`, ...) okunur ama yazılmaz.
 
 ## Kod haritası
@@ -47,7 +48,7 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 | `src/mail.rs` | SMTP (lettre) |
 | `src/sifreleme.rs` | DPAPI ile şifre saklama |
 | `src/servis.rs` | Windows servis kur/kaldır/başlat/durdur |
-| `src/arayuz/` | iced arayüzü: `kurallar.rs` (Mailler sayfası), `ayarlar.rs` (Veritabanı, E-posta, Kurum), `izleme.rs` (Servis, Loglar), `tema.rs`, `bilesen.rs` |
+| `src/arayuz/` | iced arayüzü: `sihirbaz.rs` (kurulum sihirbazı; `config.toml` yokken açılır, menüden yeniden açılır), `kurallar.rs` (Mailler sayfası; yeni mail adım adım, kayıtlı mail tek sayfa), `ayarlar.rs` (Veritabanı, E-posta, Kurum), `izleme.rs` (Servis, Loglar), `tema.rs`, `bilesen.rs` |
 | `build.rs` | İkon ve manifest gömer; `MAILSENDER_YONETICISIZ=1` yoksa `requireAdministrator` |
 
 ## Güvenlik kuralları (kesin)
@@ -63,7 +64,8 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 
 - Testler ve hata ayıklama derlemesi yönetici istemesin diye: `MAILSENDER_YONETICISIZ=1 cargo test` / `cargo build`.
 - Sürüm derlemesi bu değişken **olmadan**: `cargo build --release`; ardından exe'de `requireAdministrator` geçtiğini kontrol et.
-- Arayüz ekran görüntüsü testi: `MS_GORUNTU_AYAR=<config.toml> MS_GORUNTU_CIKTI=<klasör> MS_GORUNTU_SAYFALAR=1 MS_GORUNTU_KURALLAR=zzz cargo test goruntu -- --ignored`.
+- Arayüz ekran görüntüsü testi: `MS_GORUNTU_AYAR=<config.toml> MS_GORUNTU_CIKTI=<klasör> MS_GORUNTU_SAYFALAR=1 MS_GORUNTU_KURALLAR=zzz cargo test goruntu -- --ignored`. `MS_GORUNTU_SIHIRBAZ=1` sihirbaz ve yeni mail adımlarını da çeker (logo önizlemesi için `logo.png`'yi `target\debug\deps`'e koy).
+- Örnek mail/Excel/PDF (veritabanısız): `MS_ORNEK_CIKTI=<klasör> [MS_ORNEK_LOGO=<png>] cargo test ornek_dosyalar -- --ignored`. Outlook görünümü için HTML'i Word COM ile PDF'e çevir (`PageSetup.PageWidth=820`); telefon için Edge headless ile 375 px iframe.
 - Uçtan uca: exe'yi `--on-planda` ile geçici bir dizinde, yerel PostgreSQL (ör. port 55432) ve yerel SMTP yakalayıcıyla çalıştır; gelen `.eml` dosyalarını kontrol et.
 
 ## Her değişikliğin sonu (kullanıcı istemeden yapılır)

@@ -130,6 +130,43 @@ pub fn ikon_dugme<'a, M: Clone + 'a>(simge: &'static [u8], ipucu: &'a str, mesaj
     .into()
 }
 
+/// Adım göstergesi: numaralı daireler ve aralarında çizgi. Geçilen adımlar
+/// yeşil ve onay işaretli, bulunulan adım vurgulu. `en_ileri`ye kadar olan
+/// adımlara tıklanarak gidilebilir.
+pub fn adimlar<'a, M: Clone + 'a>(adlar: &[&'a str], simdiki: usize, en_ileri: usize, git: impl Fn(usize) -> M) -> Oge<'a, M> {
+    use tema::AdimDurumu as D;
+    let mut r = row![].spacing(10).align_y(Center).width(Fill);
+    for (i, ad) in adlar.iter().enumerate() {
+        let durum = match i.cmp(&simdiki) {
+            std::cmp::Ordering::Less => D::Gecti,
+            std::cmp::Ordering::Equal => D::Simdiki,
+            std::cmp::Ordering::Greater => D::Sonra,
+        };
+        if i > 0 {
+            r = r.push(container(Space::new().width(Fill).height(2)).width(Fill).style(tema::adim_cizgisi(i <= simdiki)));
+        }
+        let ic: Oge<'a, M> = if durum == D::Gecti {
+            ikon(super::ikon::ONAY, 14.0, Color::WHITE)
+        } else {
+            text((i + 1).to_string()).size(12).font(KALIN).into()
+        };
+        let daire = container(ic).width(26).height(26).center_x(26).center_y(26).style(tema::adim_dairesi(durum));
+        let yazi = text(*ad)
+            .size(13)
+            .font(if durum == D::Simdiki { KALIN } else { tema::YAZI })
+            .color(if durum == D::Sonra { tema::SOLUK } else { tema::METIN })
+            .wrapping(text::Wrapping::None);
+        let gidilir = i != simdiki && i <= en_ileri;
+        r = r.push(
+            button(row![daire, yazi].spacing(8).align_y(Center))
+                .padding([4, 6])
+                .style(tema::ikon_dugme)
+                .on_press_maybe(gidilir.then(|| git(i))),
+        );
+    }
+    r.into()
+}
+
 /// Renkli bilgi şeridi.
 pub fn serit<'a, M: 'a>(tur: Tur, metin: impl text::IntoFragment<'a>) -> Oge<'a, M> {
     let simge = match tur {

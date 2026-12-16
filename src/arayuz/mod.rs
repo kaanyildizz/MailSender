@@ -10,6 +10,7 @@ mod bilesen;
 mod ikon;
 mod izleme;
 mod kurallar;
+mod sihirbaz;
 mod tema;
 
 use std::{
@@ -167,8 +168,11 @@ pub struct Uygulama {
     tik: u64,
     /// Veritabanı testi: (kullanıcı, süper kullanıcı mı, tablo sayısı).
     vt_testi: Option<Yukleme<(String, bool, usize)>>,
+    /// Veritabanı testi başarısızsa kullanıcıya ne yapması gerektiği.
+    vt_ipucu: Option<&'static str>,
     /// SMTP testi: gönderilen adres.
     smtp_testi: Option<Yukleme<String>>,
+    smtp_ipucu: Option<&'static str>,
     /// Kurum sayfasındaki logo önizlemesi: (dosya adı, resim).
     logo_onizleme: Option<(String, Option<image::Handle>)>,
     /// Süren servis işlemi (düğmeler bu sırada kapalı).
@@ -177,6 +181,10 @@ pub struct Uygulama {
     son_loglar: Vec<LogSatiri>,
     /// Kural -> (gönderilemeyen kayıt sayısı, son hata).
     gonderilemeyen: HashMap<String, (i64, String)>,
+    /// Kurulum sihirbazı açıksa durumu.
+    sihirbaz: Option<sihirbaz::Durum>,
+    /// Kurulu servis başka klasördeki bir exe'yi çalıştırıyorsa onun yolu.
+    servis_baska_exe: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,7 +202,8 @@ pub enum Mesaj {
     KaynakGeldi(String, String, Result<(Vec<Kolon>, Option<String>), String>),
     Ayar(AyarMesaji),
     VtTest,
-    VtTestGeldi(Result<(String, bool, usize), String>),
+    /// Hata: (metin, ne yapmalı)
+    VtTestGeldi(Result<(String, bool, usize), (String, Option<&'static str>)>),
     SmtpTest,
     SmtpTestGeldi(Result<String, String>),
     LogoSec,
@@ -208,6 +217,8 @@ pub enum Mesaj {
     LogDosyasiAc,
     TekrarGonder(String),
     TekrarGeldi(Result<usize, String>),
+    Sihirbaz(sihirbaz::SihirbazMesaji),
+    SihirbazAc,
 }
 
 impl Uygulama {
@@ -216,8 +227,15 @@ impl Uygulama {
             Ok(y) => (y, None),
             Err(e) => (Yapilandirma::default(), Some(format!("{e:#}"))),
         };
+        // İlk açılış (ayar dosyası yok): kurulum sihirbazı. Dosya okunamadıysa
+        // açılmaz; kurulu bir sistemin ayarlarının üzerine yazılmasın.
+        let ilk_kurulum = yukleme_hatasi.is_none()
+            && crate::yapilandirma::dosya_yolu().is_ok_and(|y| matches!(y.try_exists(), Ok(false)));
         let mut u = Self::yeni(yap, yukleme_hatasi);
         u.durumlari_yenile();
+        if ilk_kurulum {
+            u.sihirbaz = Some(sihirbaz::Durum::ilk());
+        }
         let gorev = if u.yap.kurallar.is_empty() { u.tablolari_yukle() } else { u.kural_sec(0) };
         (u, gorev)
     }
@@ -240,11 +258,15 @@ impl Uygulama {
             onay: None,
             tik: 0,
             vt_testi: None,
+            vt_ipucu: None,
             smtp_testi: None,
+            smtp_ipucu: None,
             logo_onizleme: None,
             servis_islemde: None,
             son_loglar: Vec::new(),
             gonderilemeyen: HashMap::new(),
+            sihirbaz: None,
+            servis_baska_exe: None,
         }
     }
 
@@ -259,6 +281,12 @@ impl Uygulama {
     /// Servis durumu ve kuralların son hataları.
     fn durumlari_yenile(&mut self) {
         self.servis = Some(servis::durum().map_err(|e| format!("{e:#}")));
+        // Servis başka bir klasörden kurulmuşsa bu penceredeki ayarlar onu etkilemez.
+        self.servis_baska_exe = servis::kurulu_exe().ok().flatten().and_then(|kurulu| {
+            let bu = std::env::current_exe().ok()?;
+            let ayni = kurulu.to_string_lossy().to_lowercase() == bu.to_string_lossy().to_lowercase();
+            (!ayni).then(|| kurulu.display().to_string())
+        });
         if let Ok(Some(k)) = Kayit::varsa_ac() {
             if let Ok(d) = k.kural_durumlari() {
                 self.kural_durumlari = d;
@@ -270,10 +298,18 @@ impl Uygulama {
     }
 
     fn kaydet(&mut self) -> bool {
+        let tamam = self.kaydet_sessiz();
+        if tamam {
+            self.bildir(Tur::Basari, "Kaydedildi. Servis değişiklikleri birkaç saniye içinde uygular.");
+        }
+        tamam
+    }
+
+    /// Kaydeder; yalnızca hata olursa bildirir.
+    fn kaydet_sessiz(&mut self) -> bool {
         match self.yap.kaydet() {
             Ok(()) => {
                 self.kayitli = self.yap.clone();
-                self.bildir(Tur::Basari, "Kaydedildi. Servis değişiklikleri birkaç saniye içinde uygular.");
                 true
             }
             Err(e) => {
@@ -336,6 +372,11 @@ impl Uygulama {
                 }
             }
             Mesaj::Kaydet => {
+                // Yeni mail adımlarındayken üstteki Kaydet, son adımdaki düğmeyle aynı
+                // denetimden geçer (eksik bir mail aktif kaydedilmez) ve adımları kapatır.
+                if self.kural.yeni.is_some() {
+                    return self.guncelle(Mesaj::Kural(KuralMesaji::YeniBitir));
+                }
                 self.kaydet();
             }
             Mesaj::Tik => {
@@ -384,8 +425,11 @@ impl Uygulama {
                 let d = match r {
                     Ok((kolonlar, pk)) => {
                         self.son_kolonlar.insert(kural_id.clone(), kolonlar.clone());
-                        // Tablo seçilince anahtar boşsa birincil anahtar önerilir.
+                        // Tablo seçilince anahtar boşsa birincil anahtar önerilir. Yalnızca
+                        // anlık gönderim açıkken: aksi halde mail açılır açılmaz ayar
+                        // değişir ve yersiz "Kaydedilmemiş değişiklikler" uyarısı çıkar.
                         if let Some(k) = self.yap.kurallar.iter_mut().find(|k| k.id == kural_id)
+                            && k.anlik_gonder
                             && k.anahtar_kolon.is_empty()
                             && let Some(p) = &pk
                         {
@@ -401,13 +445,15 @@ impl Uygulama {
             Mesaj::Ayar(m) => return self.ayar_guncelle(m),
             Mesaj::VtTest => return self.vt_test_et(),
             Mesaj::VtTestGeldi(r) => {
+                self.vt_ipucu = r.as_ref().err().and_then(|(_, i)| *i);
                 self.vt_testi = Some(match r {
                     Ok(v) => Yukleme::Hazir(v),
-                    Err(e) => Yukleme::Hata(e),
+                    Err((e, _)) => Yukleme::Hata(e),
                 });
             }
             Mesaj::SmtpTest => return self.smtp_test_et(),
             Mesaj::SmtpTestGeldi(r) => {
+                self.smtp_ipucu = r.as_ref().err().and_then(|e| izleme::ne_yapmali(e));
                 self.smtp_testi = Some(match r {
                     Ok(a) => Yukleme::Hazir(a),
                     Err(e) => Yukleme::Hata(e),
@@ -422,7 +468,9 @@ impl Uygulama {
                 self.logo_onizlemesini_yenile();
                 self.bildir(
                     Tur::Basari,
-                    if ayni && self.yap.kurum == self.kayitli.kurum {
+                    if self.sihirbaz.is_some() {
+                        "Logo kopyalandı."
+                    } else if ayni && self.yap.kurum == self.kayitli.kurum {
                         "Logo değiştirildi. Sonraki maillerde yeni logo kullanılır."
                     } else {
                         "Logo kopyalandı. Kullanılması için ayarları kaydedin."
@@ -460,6 +508,11 @@ impl Uygulama {
                 }
             }
             Mesaj::TekrarGonder(kural_id) => return self.tekrar_gonder(kural_id),
+            Mesaj::Sihirbaz(m) => return self.sihirbaz_guncelle(m),
+            Mesaj::SihirbazAc => {
+                self.sihirbaz = Some(sihirbaz::Durum::yeniden());
+                self.sihirbaz_git(sihirbaz::Adim::Hosgeldin);
+            }
             Mesaj::TekrarGeldi(r) => {
                 match r {
                     Ok(n) if n > 0 => self.bildir(Tur::Basari, format!("{n} gönderim tekrar kuyruğa alındı; servis bir sonraki kontrolde koşula uyan tüm kayıtlarla gönderir.")),
@@ -480,20 +533,10 @@ impl Uygulama {
     }
 
     fn gorunum(&self) -> Element<'_, Mesaj> {
-        let icerik: Oge<'_, Mesaj> = match self.sayfa {
-            Sayfa::Kurallar => self.kurallar_sayfasi(),
-            Sayfa::Veritabani => self.veritabani_sayfasi(),
-            Sayfa::Eposta => self.eposta_sayfasi(),
-            Sayfa::Kurum => self.kurum_sayfasi(),
-            Sayfa::Servis => self.servis_sayfasi(),
-            Sayfa::Gecmis => self.gecmis_sayfasi(),
+        let govde: Oge<'_, Mesaj> = match self.sihirbaz {
+            Some(d) => self.sihirbaz_gorunumu(d),
+            None => self.ana_gorunum(),
         };
-        let mut ana = column![self.ust_serit()].height(Fill).width(Fill);
-        if let Some(h) = &self.yukleme_hatasi {
-            ana = ana.push(container(bilesen::serit(Tur::Hata, format!("Ayar dosyası okunamadı, boş ayarlarla açıldı. Kaydederseniz dosyanın üzerine yazılır. {h}"))).padding([12, 28]));
-        }
-        let ana = ana.push(icerik);
-        let govde = row![self.yan_panel(), ana].height(Fill);
 
         let mut katmanlar = stack![govde];
         if let Some(b) = &self.bildirim {
@@ -548,6 +591,23 @@ impl Uygulama {
         katmanlar.into()
     }
 
+    fn ana_gorunum(&self) -> Oge<'_, Mesaj> {
+        let icerik: Oge<'_, Mesaj> = match self.sayfa {
+            Sayfa::Kurallar => self.kurallar_sayfasi(),
+            Sayfa::Veritabani => self.veritabani_sayfasi(),
+            Sayfa::Eposta => self.eposta_sayfasi(),
+            Sayfa::Kurum => self.kurum_sayfasi(),
+            Sayfa::Servis => self.servis_sayfasi(),
+            Sayfa::Gecmis => self.gecmis_sayfasi(),
+        };
+        let mut ana = column![self.ust_serit()].height(Fill).width(Fill);
+        if let Some(h) = &self.yukleme_hatasi {
+            ana = ana.push(container(bilesen::serit(Tur::Hata, format!("Ayar dosyası okunamadı, boş ayarlarla açıldı. Kaydederseniz dosyanın üzerine yazılır. {h}"))).padding([12, 28]));
+        }
+        let ana = ana.push(icerik);
+        row![self.yan_panel(), ana].height(Fill).into()
+    }
+
     fn yan_panel(&self) -> Oge<'_, Mesaj> {
         let baslik = row![
             image(image::Handle::from_bytes(LOGO)).width(34).height(34),
@@ -598,7 +658,17 @@ impl Uygulama {
         .style(tema::menu_ogesi(false))
         .on_press(Mesaj::Sayfa(Sayfa::Servis));
 
-        container(column![baslik, bilesen::bosluk(18.0), menu, iced::widget::Space::new().height(Fill), servis_satiri].spacing(6))
+        let sihirbaz = button(
+            row![bilesen::ikon(ikon::KURULUM, 18.0, tema::YAN_METIN), text("Kurulum sihirbazı").size(14).color(tema::YAN_METIN)]
+                .spacing(12)
+                .align_y(Center),
+        )
+        .width(Fill)
+        .padding([10, 12])
+        .style(tema::menu_ogesi(false))
+        .on_press(Mesaj::SihirbazAc);
+
+        container(column![baslik, bilesen::bosluk(18.0), menu, iced::widget::Space::new().height(Fill), sihirbaz, servis_satiri].spacing(6))
             .padding([22, 14])
             .width(232)
             .height(Fill)
@@ -740,6 +810,86 @@ mod goruntu {
                 .collect();
             println!("TABLO_SECIMI {secilen:?}");
             u.yap = u.kayitli.clone();
+        }
+
+        // Kurulum sihirbazı ve adım adım yeni mail (veritabanı gerekmez).
+        if std::env::var("MS_GORUNTU_SIHIRBAZ").is_ok() {
+            use sihirbaz::{Adim, Durum, SihirbazMesaji};
+            let mut s = Uygulama::yeni(Yapilandirma::default(), None);
+            s.servis = u.servis.clone();
+            s.servis_baska_exe = None;
+            s.sihirbaz = Some(Durum::ilk());
+            cek(&s, "sihirbaz_1_hosgeldin", 860.0, &cikti);
+            s.sihirbaz_git(Adim::Veritabani);
+            cek(&s, "sihirbaz_2_vt_bos", 860.0, &cikti);
+            s.yap.veritabani = u.yap.veritabani.clone();
+            s.vt_testi = Some(Yukleme::Hata("Veritabanına bağlanılamadı: sunucu hata kodu 28P01".into()));
+            s.vt_ipucu = Some("Kullanıcı adı veya şifre yanlış. Bilgileri veritabanı yöneticisinden teyit edin.");
+            cek(&s, "sihirbaz_2_vt_hata", 860.0, &cikti);
+            s.vt_testi = None;
+            let _ = s.guncelle(Mesaj::Sihirbaz(SihirbazMesaji::Ileri));
+            cek(&s, "sihirbaz_2_vt_onay", 860.0, &cikti);
+            s.onay = None;
+            s.vt_testi = Some(Yukleme::Hazir(("mailsender_okur".into(), false, 41)));
+            s.vt_ipucu = None;
+            cek(&s, "sihirbaz_2_vt_tamam", 860.0, &cikti);
+            s.sihirbaz_git(Adim::Eposta);
+            s.yap.smtp = u.yap.smtp.clone();
+            s.yap.smtp.test_alicisi = "yetkili@test.local".into();
+            let hata = "Test maili gönderilemedi: permanent error (550): 5.7.1 Unable to relay".to_string();
+            s.smtp_ipucu = izleme::ne_yapmali(&hata);
+            s.smtp_testi = Some(Yukleme::Hata(hata));
+            cek(&s, "sihirbaz_3_eposta_hata", 860.0, &cikti);
+            s.smtp_testi = Some(Yukleme::Hazir("yetkili@test.local".into()));
+            s.smtp_ipucu = None;
+            s.yap.kurum = u.yap.kurum.clone();
+            s.sihirbaz_git(Adim::Kurum);
+            cek(&s, "sihirbaz_4_kurum", 860.0, &cikti);
+            s.sihirbaz_git(Adim::Servis);
+            s.servis = Some(Ok(None));
+            cek(&s, "sihirbaz_5_servis_yok", 860.0, &cikti);
+            s.servis = Some(Ok(Some(windows_service::service::ServiceState::Running)));
+            s.servis_baska_exe = Some("C:\\MailSender\\MailSender.exe".into());
+            cek(&s, "sihirbaz_5_servis_var", 860.0, &cikti);
+            s.servis_baska_exe = None;
+            s.sihirbaz_git(Adim::Bitti);
+            cek(&s, "sihirbaz_6_bitti", 860.0, &cikti);
+            s.servis = Some(Ok(None));
+            cek(&s, "sihirbaz_6_bitti_servissiz", 860.0, &cikti);
+
+            // Yeni mail adımları (kolonlar elle verilir).
+            s.servis = Some(Ok(Some(windows_service::service::ServiceState::Running)));
+            let _ = s.guncelle(Mesaj::Sihirbaz(SihirbazMesaji::IlkMail));
+            s.tablolari_ayarla(s.vt_imzasi(), vec![TabloSecenegi { sema: "public".into(), ad: "yapi_ruhsat".into() }]);
+            cek(&s, "yeni_1_kaynak_bos", 860.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Ad("Ruhsat süresi dolacak yapılar".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Tablo(TabloSecenegi { sema: "public".into(), ad: "yapi_ruhsat".into() })));
+            let k = s.yap.kurallar[0].clone();
+            let kolonlar = vec![
+                Kolon::deneme("objectid", "int4", 23),
+                Kolon::deneme("ruhsat_no", "varchar", 1043),
+                Kolon::deneme("il", "varchar", 1043),
+                Kolon::deneme("ada", "int4", 23),
+                Kolon::deneme("insaat_alani", "numeric", 1700),
+                Kolon::deneme("yr_bitis_trh", "date", 1082),
+            ];
+            let _ = s.guncelle(Mesaj::KaynakGeldi(s.kaynak_imzasi(&k), k.id.clone(), Ok((kolonlar, Some("objectid".into())))));
+            cek(&s, "yeni_1_kaynak", 860.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulEkle));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulKolon(0, "yr_bitis_trh".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::KosulIslem(0, crate::yapilandirma::Islem::KalanSure)));
+            s.kural.sayi = Some(Yukleme::Hazir(crate::vt::Sayim { eslesen: 90, kaynak: Some(1250), kosullar: vec![] }));
+            cek(&s, "yeni_2_kosullar", 860.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
+            cek(&s, "yeni_3_gonderim_bos", 1100.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Kime("imar@kurum.gov.tr".into())));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
+            cek(&s, "yeni_4_icerik", 1300.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniIleri));
+            cek(&s, "yeni_5_dene", 860.0, &cikti);
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Aktif(true)));
+            cek(&s, "yeni_5_dene_aktif", 860.0, &cikti);
         }
 
         // Diğer sayfalar

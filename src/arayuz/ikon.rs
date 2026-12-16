@@ -27,4 +27,5 @@ pub const UYARI: &[u8] = svg!(r#"<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 1
 pub const BILGI: &[u8] = svg!(r#"<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>"#);
 pub const GONDER: &[u8] = svg!(r#"<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>"#);
 pub const ARA: &[u8] = svg!(r#"<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>"#);
+pub const KURULUM: &[u8] = svg!(r#"<path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/>"#);
 pub const KLASOR: &[u8] = svg!(r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>"#);

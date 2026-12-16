@@ -20,6 +20,42 @@ use crate::{
 
 const GUNLER: [(u8, &str); 7] = [(1, "Pzt"), (2, "Sal"), (3, "Çar"), (4, "Per"), (5, "Cum"), (6, "Cmt"), (7, "Paz")];
 
+/// Yeni mail akışının adımları. Var olan mailler tek sayfada düzenlenir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum YeniAdim {
+    Kaynak,
+    Kosullar,
+    Gonderim,
+    Icerik,
+    Dene,
+}
+
+impl YeniAdim {
+    pub const HEPSI: [YeniAdim; 5] = [YeniAdim::Kaynak, YeniAdim::Kosullar, YeniAdim::Gonderim, YeniAdim::Icerik, YeniAdim::Dene];
+
+    fn ad(self) -> &'static str {
+        match self {
+            YeniAdim::Kaynak => "Veri kaynağı",
+            YeniAdim::Kosullar => "Koşullar",
+            YeniAdim::Gonderim => "Gönderim ve alıcılar",
+            YeniAdim::Icerik => "İçerik",
+            YeniAdim::Dene => "Dene ve aktif et",
+        }
+    }
+
+    fn sira(self) -> usize {
+        Self::HEPSI.iter().position(|a| *a == self).unwrap_or(0)
+    }
+
+    fn sonraki(self) -> Option<Self> {
+        Self::HEPSI.get(self.sira() + 1).copied()
+    }
+
+    fn onceki(self) -> Option<Self> {
+        self.sira().checked_sub(1).map(|i| Self::HEPSI[i])
+    }
+}
+
 /// Seçili kuralın düzenleyici durumu.
 #[derive(Default)]
 pub struct Durum {
@@ -29,6 +65,8 @@ pub struct Durum {
     kolon_ara: String,
     pub(super) sayi: Option<Yukleme<crate::vt::Sayim>>,
     ornek: Option<Yukleme<usize>>,
+    /// Yeni mail akışındaysa: (bulunulan adım, ulaşılan en ileri adım).
+    pub(super) yeni: Option<(YeniAdim, YeniAdim)>,
 }
 
 impl Durum {
@@ -43,6 +81,7 @@ impl Durum {
         self.kolon_ara.clear();
         self.sayi = None;
         self.ornek = None;
+        self.yeni = None;
     }
 }
 
@@ -85,48 +124,73 @@ pub enum KuralMesaji {
     SayiGeldi(Result<crate::vt::Sayim, String>),
     OrnekGonder,
     OrnekGeldi(Result<usize, String>),
+    YeniIleri,
+    YeniGeri,
+    YeniGit(YeniAdim),
+    YeniVazgec,
+    YeniVazgecOnaylandi,
+    YeniBitir,
 }
 
 /// Kaydetmeden önce kullanıcıya gösterilen eksikler.
 pub fn sorunlar(k: &Kural) -> Vec<String> {
+    YeniAdim::HEPSI.iter().flat_map(|a| adim_sorunlari(k, *a)).collect()
+}
+
+/// Bir adımdaki eksikler (yeni mail akışında o adımı geçmek için gerekir).
+pub fn adim_sorunlari(k: &Kural, adim: YeniAdim) -> Vec<String> {
     let mut v = Vec::new();
-    match k.kaynak {
-        KaynakTuru::Tablo if k.tablo.trim().is_empty() => v.push("Tablo seçilmedi".to_string()),
-        KaynakTuru::Sorgu if k.sorgu.trim().is_empty() => v.push("SQL sorgusu boş".to_string()),
-        _ => {}
-    }
-    if k.anlik_gonder && k.anahtar_kolon.trim().is_empty() {
-        v.push("Anlık gönderim için anahtar kolon seçilmedi".into());
-    }
-    if k.zamanli_gonder {
-        if k.rapor_gunleri.is_empty() {
-            v.push("Zamanlanmış gönderim için gün seçilmedi".into());
+    match adim {
+        YeniAdim::Kaynak => {
+            if k.ad.trim().is_empty() {
+                v.push("Mail adı boş".to_string());
+            }
+            match k.kaynak {
+                KaynakTuru::Tablo if k.tablo.trim().is_empty() => v.push("Tablo seçilmedi".to_string()),
+                KaynakTuru::Sorgu if k.sorgu.trim().is_empty() => v.push("SQL sorgusu boş".to_string()),
+                _ => {}
+            }
         }
-        if saat_coz(&k.rapor_saati).is_none() {
-            v.push("Gönderim saati SS:DD biçiminde olmalı (ör. 08:30)".into());
+        YeniAdim::Kosullar => {
+            for (i, x) in k.kosullar.iter().enumerate() {
+                if x.kolon.is_empty() {
+                    v.push(format!("{}. koşulda kolon seçilmedi", i + 1));
+                }
+                if x.islem == Islem::KalanSure && x.sure().is_none() {
+                    v.push(format!("{}. koşulda kalan süre 1 ile {SURE_AZAMI} arasında bir sayı olmalı", i + 1));
+                }
+            }
         }
-    }
-    if adresleri_bol(&k.sabit_alicilar).is_empty() && adresleri_bol(&k.bilgi_alicilar).is_empty() {
-        v.push("Alıcı yok".into());
-    }
-    for a in adresleri_bol(&k.sabit_alicilar).iter().chain(adresleri_bol(&k.bilgi_alicilar).iter()) {
-        if crate::mail::adres(a).is_err() {
-            v.push(format!("Geçersiz adres: {a}"));
+        YeniAdim::Gonderim => {
+            if k.anlik_gonder && k.anahtar_kolon.trim().is_empty() {
+                v.push("Anlık gönderim için anahtar kolon seçilmedi".into());
+            }
+            if k.zamanli_gonder {
+                if k.rapor_gunleri.is_empty() {
+                    v.push("Zamanlanmış gönderim için gün seçilmedi".into());
+                }
+                if saat_coz(&k.rapor_saati).is_none() {
+                    v.push("Gönderim saati SS:DD biçiminde olmalı (ör. 08:30)".into());
+                }
+            }
+            if adresleri_bol(&k.sabit_alicilar).is_empty() && adresleri_bol(&k.bilgi_alicilar).is_empty() {
+                v.push("Alıcı yok".into());
+            }
+            for a in adresleri_bol(&k.sabit_alicilar).iter().chain(adresleri_bol(&k.bilgi_alicilar).iter()) {
+                if crate::mail::adres(a).is_err() {
+                    v.push(format!("Geçersiz adres: {a}"));
+                }
+            }
         }
-    }
-    if k.konu.trim().is_empty() {
-        v.push("Konu boş".into());
-    }
-    if k.onizleme_sayisi == 0 {
-        v.push("Mailde gösterilecek kayıt sayısı en az 1 olmalı".into());
-    }
-    for (i, x) in k.kosullar.iter().enumerate() {
-        if x.kolon.is_empty() {
-            v.push(format!("{}. koşulda kolon seçilmedi", i + 1));
+        YeniAdim::Icerik => {
+            if k.konu.trim().is_empty() {
+                v.push("Konu boş".into());
+            }
+            if k.onizleme_sayisi == 0 {
+                v.push("Mailde gösterilecek kayıt sayısı en az 1 olmalı".into());
+            }
         }
-        if x.islem == Islem::KalanSure && x.sure().is_none() {
-            v.push(format!("{}. koşulda kalan süre 1 ile {SURE_AZAMI} arasında bir sayı olmalı", i + 1));
-        }
+        YeniAdim::Dene => {}
     }
     v
 }
@@ -212,7 +276,67 @@ impl Uygulama {
                 let n = self.yap.kurallar.len() + 1;
                 k.ad = format!("Yeni mail {n}");
                 self.yap.kurallar.push(k);
-                return self.kural_sec(self.yap.kurallar.len() - 1);
+                let gorev = self.kural_sec(self.yap.kurallar.len() - 1);
+                // Yeni mail adım adım hazırlanır (sec durumu sıfırladığı için sonra).
+                self.kural.yeni = Some((YeniAdim::Kaynak, YeniAdim::Kaynak));
+                return gorev;
+            }
+            M::YeniIleri => {
+                let Some((a, en)) = self.kural.yeni else { return Task::none() };
+                let Some(k) = self.secili_kural() else { return Task::none() };
+                if self.yeni_adim_engeli(k, a).is_some() {
+                    return Task::none();
+                }
+                if let Some(s) = a.sonraki() {
+                    self.kural.yeni = Some((s, en.max(s)));
+                    self.icerigi_oner(s);
+                }
+            }
+            M::YeniGeri => {
+                if let Some((a, en)) = self.kural.yeni
+                    && let Some(o) = a.onceki()
+                {
+                    self.kural.yeni = Some((o, en));
+                }
+            }
+            M::YeniGit(h) => {
+                if let Some((_, en)) = self.kural.yeni
+                    && h <= en
+                {
+                    self.kural.yeni = Some((h, en));
+                    self.icerigi_oner(h);
+                }
+            }
+            M::YeniVazgec => {
+                self.onay = Some(super::Onay {
+                    baslik: "Yeni mail iptal edilsin mi?".into(),
+                    metin: "Bu mail için girdiğiniz bilgiler silinir.".into(),
+                    eylemler: vec![("Maili iptal et".into(), Mesaj::Kural(M::YeniVazgecOnaylandi), true)],
+                });
+            }
+            M::YeniVazgecOnaylandi => {
+                self.kural.yeni = None;
+                return self.kural_guncelle(M::Sil);
+            }
+            M::YeniBitir => {
+                let Some(k) = self.secili_kural() else { return Task::none() };
+                let eksik = sorunlar(k);
+                if k.aktif && !eksik.is_empty() {
+                    self.bildir(Tur::Uyari, format!("Aktif etmeden önce tamamlayın: {}", eksik.join(" · ")));
+                    return Task::none();
+                }
+                let aktif = k.aktif;
+                if self.kaydet() {
+                    self.kural.yeni = None;
+                    self.bildir(
+                        Tur::Basari,
+                        if aktif {
+                            "Mail kaydedildi ve aktif edildi. Koşula uyan kayıtlar birkaç saniye içinde gönderilir."
+                        } else {
+                            "Mail pasif olarak kaydedildi. Hazır olduğunuzda Durum'u Aktif yapıp kaydedin."
+                        },
+                    );
+                }
             }
             M::SilOnayi => {
                 if let Some(k) = self.secili_kural() {
@@ -311,7 +435,7 @@ impl Uygulama {
                             format!("Koşula uyan kayıt bulunamadı; mail kolon adlarıyla ([kolon]) örnek olarak {a} adresine gönderildi. \"Eşleşen kayıtları say\" ile hangi koşulun kayıtları elediğini görün."),
                         );
                     } else {
-                        let ne = if n == 1 { "ilk kaydın bilgileriyle".to_string() } else { format!("koşula uyan {n} kayıtla") };
+                        let ne = if n == 1 { "koşula uyan 1 kayıtla".to_string() } else { format!("koşula uyan {} kayıtla", crate::ek::binlik(n)) };
                         self.bildir(Tur::Basari, format!("Örnek mail, {ne} {a} adresine gönderildi."));
                     }
                 }
@@ -322,9 +446,20 @@ impl Uygulama {
             },
             alan_mesaji => {
                 let kaynak_degisti = matches!(alan_mesaji, M::Kaynak(_) | M::Tablo(_));
+                let anlik_acildi = matches!(alan_mesaji, M::Anlik(true));
                 let Some(k) = self.secili_kural_mut() else { return Task::none() };
                 kurali_duzenle(k, alan_mesaji);
                 self.kural.sayi = None;
+                // Anlık gönderim açılınca anahtar boşsa birincil anahtar önerilir.
+                if anlik_acildi && let Some(k) = self.secili_kural() && k.anahtar_kolon.is_empty() {
+                    let pk = match self.kaynak_durumu(k) {
+                        Some(Yukleme::Hazir((_, Some(p)))) => Some(p.clone()),
+                        _ => None,
+                    };
+                    if let (Some(p), Some(k)) = (pk, self.secili_kural_mut()) {
+                        k.anahtar_kolon = p;
+                    }
+                }
                 if kaynak_degisti {
                     return self.kaynagi_yukle(false);
                 }
@@ -404,6 +539,9 @@ impl Uygulama {
     }
 
     fn duzenleyici<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
+        if let Some(y) = self.kural.yeni {
+            return self.yeni_mail_duzenleyici(k, y);
+        }
         let mut govde = column![].spacing(16);
 
         // Servisin bildirdiği hata ve eksikler
@@ -433,6 +571,190 @@ impl Uygulama {
             .width(Fill)
             .style(tema::kaydirma)
             .into()
+    }
+
+    /// Yeni mailde İçerik adımına gelince konu ve mesaj boşsa kullanılabilir
+    /// bir öneriyle doldurulur (kutudaki gri örnek metin dolu sanılmasın).
+    fn icerigi_oner(&mut self, a: YeniAdim) {
+        if a != YeniAdim::Icerik {
+            return;
+        }
+        let Some(k) = self.secili_kural_mut() else { return };
+        if k.konu.trim().is_empty() {
+            k.konu = format!("{} - {{{{kayit_sayisi}}}} kayıt ({{{{tarih}}}})", k.ad.trim());
+        }
+        if k.govde.trim().is_empty() {
+            k.govde = "Sayın Yetkili,\n\n{{tarih}} itibarıyla koşula uyan {{kayit_sayisi}} kayıt aşağıda listelenmiştir. Kayıtların tamamı ekteki Excel ve PDF dosyalarındadır.\n\n{{tablo}}\n\nBilgilerinize sunulur.".into();
+            let metin = k.govde.clone();
+            self.kural.govde = text_editor::Content::with_text(&metin);
+        }
+    }
+
+    /// Yeni mail akışında İleri'yi engelleyen durum (yoksa None).
+    fn yeni_adim_engeli(&self, k: &Kural, a: YeniAdim) -> Option<String> {
+        let eksik = adim_sorunlari(k, a);
+        if !eksik.is_empty() {
+            return Some(eksik.join(" · "));
+        }
+        if a == YeniAdim::Kaynak {
+            // Sonraki adımlar kolonlara ihtiyaç duyar.
+            return match self.kaynak_durumu(k) {
+                Some(Yukleme::Hazir(_)) => None,
+                Some(Yukleme::Yukleniyor) => Some("Kolonlar okunuyor…".into()),
+                Some(Yukleme::Hata(_)) => Some("Veri kaynağı okunamadı; hatayı giderin".into()),
+                None if !self.vt_ayarli() => Some("Önce Veritabanı sayfasında bağlantı bilgilerini girin".into()),
+                None if k.kaynak == KaynakTuru::Sorgu => Some("\"Sorguyu doğrula\"ya basın".into()),
+                None => Some("Kolonlar okunuyor…".into()),
+            };
+        }
+        None
+    }
+
+    fn yeni_mail_duzenleyici<'a>(&'a self, k: &'a Kural, (adim, en_ileri): (YeniAdim, YeniAdim)) -> Oge<'a, Mesaj> {
+        let ust = column![
+            row![
+                column![
+                    text("Yeni mail").size(18).font(KALIN).color(tema::METIN),
+                    text(format!("Adım {} / {} · {}", adim.sira() + 1, YeniAdim::HEPSI.len(), adim.ad())).size(12).color(tema::SOLUK),
+                ]
+                .spacing(0)
+                .width(Fill),
+                bilesen::metin_dugme("Vazgeç", Some(ikon::KAPAT), Some(Mesaj::Kural(KuralMesaji::YeniVazgec))),
+            ]
+            .align_y(Center),
+            bilesen::adimlar(&YeniAdim::HEPSI.map(YeniAdim::ad), adim.sira(), en_ileri.sira(), |i| {
+                Mesaj::Kural(KuralMesaji::YeniGit(YeniAdim::HEPSI[i]))
+            }),
+        ]
+        .spacing(14);
+
+        let mut govde = column![].spacing(16);
+        match adim {
+            YeniAdim::Kaynak => {
+                govde = govde
+                    .push(bilesen::serit(
+                        Tur::Bilgi,
+                        "Mailin hangi verilerden hazırlanacağını seçin: bir tablo veya view ya da kendi yazacağınız bir SELECT sorgusu. Mail adı bu programda ve eklerin dosya adında görünür.",
+                    ))
+                    .push(kart("Mail adı", None, None, girdi("Ör. Tahsisi bitecek taşınmazlar", &k.ad, KuralMesaji::Ad)))
+                    .push(self.kaynak_karti(k));
+            }
+            YeniAdim::Kosullar => {
+                govde = govde
+                    .push(bilesen::serit(
+                        Tur::Bilgi,
+                        "Maile hangi kayıtların gireceğini belirleyin. Koşul eklemezseniz kaynaktaki tüm kayıtlar gönderilir. \"Eşleşen kayıtları say\" ile şu an kaç kaydın uyduğunu görebilirsiniz.",
+                    ))
+                    .push(self.kosul_karti(k))
+                    .push(self.sayim_karti());
+            }
+            YeniAdim::Gonderim => {
+                govde = govde
+                    .push(bilesen::serit(
+                        Tur::Bilgi,
+                        "Mailin ne zaman ve kime gideceğini seçin. Anlık gönderimde koşula yeni bir kayıt girince, zamanlanmış gönderimde seçtiğiniz gün ve saatte mail gider.",
+                    ))
+                    .push(self.gonderim_karti(k))
+                    .push(self.alici_karti(k));
+            }
+            YeniAdim::Icerik => {
+                govde = govde
+                    .push(bilesen::serit(Tur::Bilgi, "Mailin konusunu, mesajını ve tabloda görünecek kolonları belirleyin."))
+                    .push(self.icerik_karti(k));
+            }
+            YeniAdim::Dene => {
+                govde = govde
+                    .push(bilesen::serit(
+                        Tur::Bilgi,
+                        "\"Örnek mail gönder\" ile maili kendi test adresinize gönderip görünümünü kontrol edin. Hazırsa maili aktif edip kaydedin.",
+                    ))
+                    .push(self.deneme_karti(k))
+                    .push(self.aktif_karti(k));
+            }
+        }
+
+        let engel = self.yeni_adim_engeli(k, adim);
+        let geri: Oge<'a, Mesaj> = match adim.onceki() {
+            Some(_) => bilesen::ikincil_dugme("Geri", None, Some(Mesaj::Kural(KuralMesaji::YeniGeri))),
+            None => bilesen::bosluk(0.0),
+        };
+        let bilgi: Oge<'a, Mesaj> = match (&engel, adim) {
+            (_, YeniAdim::Dene) => bilesen::bosluk(0.0),
+            (Some(e), _) => text(format!("Devam etmek için: {e}")).size(13).color(tema::UYARI_KOYU).into(),
+            (None, _) => bilesen::bosluk(0.0),
+        };
+        let ileri = if adim == YeniAdim::Dene {
+            let tamam = !k.aktif || sorunlar(k).is_empty();
+            bilesen::ana_dugme(if k.aktif { "Aktif et ve kaydet" } else { "Pasif olarak kaydet" }, None, tamam.then_some(Mesaj::Kural(KuralMesaji::YeniBitir)))
+        } else {
+            bilesen::ana_dugme("İleri", None, engel.is_none().then_some(Mesaj::Kural(KuralMesaji::YeniIleri)))
+        };
+        let alt = container(row![geri, container(bilgi).width(Fill).center_x(Fill), ileri].spacing(16).align_y(Center))
+            .padding([14, 28])
+            .width(Fill)
+            .style(tema::alt_serit);
+
+        column![
+            scrollable(container(column![ust, govde].spacing(18)).padding(bilesen::ic_bosluk(20.0, 28.0, 28.0, 8.0)).max_width(980))
+                .height(Fill)
+                .width(Fill)
+                .style(tema::kaydirma),
+            alt,
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into()
+    }
+
+    /// Koşullar adımında: eşleşen kayıt sayısı.
+    fn sayim_karti(&self) -> Oge<'_, Mesaj> {
+        let sayi: Oge<'_, Mesaj> = match &self.kural.sayi {
+            None => bilesen::aciklama("Koşula şu an kaç kayıt uyduğunu gösterir; hiç uymuyorsa hangi koşulun kayıtları elediğini de gösterir."),
+            Some(Yukleme::Yukleniyor) => bilesen::aciklama("Sayılıyor…"),
+            Some(Yukleme::Hazir(s)) => sayim_gorunumu(s),
+            Some(Yukleme::Hata(e)) => text(e.as_str()).size(13).color(tema::HATA_KOYU).into(),
+        };
+        kart(
+            "Eşleşen kayıtlar",
+            None,
+            None,
+            column![bilesen::ikincil_dugme("Eşleşen kayıtları say", Some(ikon::ARA), Some(Mesaj::Kural(KuralMesaji::Say))), sayi].spacing(12),
+        )
+    }
+
+    /// Son adım: aktif etme ve gönderim uyarısı.
+    fn aktif_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
+        let mut c = column![
+            container(
+                toggler(k.aktif)
+                    .label(if k.aktif { "Aktif: kaydedince gönderime başlar" } else { "Pasif: kaydedilir ama gönderilmez" })
+                    .size(20)
+                    .text_size(14)
+                    .spacing(10)
+                    .on_toggle(|b| Mesaj::Kural(KuralMesaji::Aktif(b)))
+                    .style(tema::anahtar),
+            )
+            .height(38)
+            .center_y(38),
+        ]
+        .spacing(12);
+        if k.aktif {
+            let eksik = sorunlar(k);
+            c = c.push(if eksik.is_empty() {
+                bilesen::serit(
+                    Tur::Uyari,
+                    "Kaydettiğinizde bu mail, koşula şu an uyan tüm kayıtlarla hemen bir kez gönderilir. Sonra seçtiğiniz gönderim ayarlarına göre gider.",
+                )
+            } else {
+                bilesen::serit(Tur::Uyari, format!("Aktif etmeden önce tamamlayın: {}", eksik.join(" · ")))
+            });
+        } else {
+            c = c.push(bilesen::aciklama("Maili pasif kaydedip daha sonra Mailler sayfasında Durum'u Aktif yaparak gönderime başlatabilirsiniz."));
+        }
+        if !matches!(self.servis, Some(Ok(Some(windows_service::service::ServiceState::Running)))) {
+            c = c.push(bilesen::serit(Tur::Uyari, "Servis çalışmıyor; mailler ancak servis çalışırken gönderilir. Servis sayfasından kurup başlatabilirsiniz."));
+        }
+        kart("Durum", None, None, c)
     }
 
     fn genel_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
@@ -779,7 +1101,7 @@ impl Uygulama {
         icerik = icerik.push(
             container(alan(
                 "Mailde gösterilecek kayıt sayısı",
-                Some("Mailin içindeki tabloda en fazla bu kadar kayıt gösterilir (1–200). Daha fazla kayıt varsa tablonun altında \"Tabloda … kaydın ilk … tanesi gösterilmektedir\" notu yer alır. Kayıtların tamamı her zaman Excel ve PDF dosyası olarak eklenir; ekler E-posta sayfasındaki mail boyutu sınırını aşmayacak şekilde hazırlanır."),
+                Some("Mailin içindeki tabloda en fazla bu kadar kayıt gösterilir (1–200). Gmail 100 KB'tan büyük mailleri kestiği için çok kolonlu tablolarda bu sayıdan az kayıt gösterilebilir (9 kolonda yaklaşık 30). Daha fazla kayıt varsa tablonun altında \"Tabloda … kaydın ilk … tanesi gösterilmektedir\" notu yer alır. Kayıtların tamamı her zaman Excel ve PDF dosyası olarak eklenir; ekler E-posta sayfasındaki mail boyutu sınırını aşmayacak şekilde hazırlanır."),
                 girdi("20", &if k.onizleme_sayisi == 0 { String::new() } else { k.onizleme_sayisi.to_string() }, KuralMesaji::Onizleme),
             ))
             .width(300),
@@ -1032,6 +1354,76 @@ pub fn kurali_duzenle(k: &mut Kural, m: KuralMesaji) {
 #[cfg(test)]
 mod testler {
     use super::*;
+
+    #[test]
+    fn yeni_mail_adim_adim() {
+        use crate::yapilandirma::{Veritabani, Yapilandirma};
+        let yap = Yapilandirma {
+            veritabani: Veritabani { sunucu: "127.0.0.1".into(), port: 5432, veritabani: "db".into(), kullanici: "k".into(), sifre: String::new() },
+            ..Yapilandirma::default()
+        };
+        let mut u = Uygulama::yeni(yap, None);
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Yeni));
+        assert_eq!(u.kural.yeni, Some((YeniAdim::Kaynak, YeniAdim::Kaynak)));
+        // Tablo seçilmeden ilerlenmez.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap().0, YeniAdim::Kaynak);
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Tablo(super::super::TabloSecenegi { sema: "public".into(), ad: "ruhsat".into() })));
+        // Kolonlar okunmadan da ilerlenmez.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap().0, YeniAdim::Kaynak);
+        let k = u.yap.kurallar[0].clone();
+        let imza = u.kaynak_imzasi(&k);
+        let kolonlar = vec![Kolon::deneme("objectid", "int4", 23), Kolon::deneme("bitis", "date", 1082)];
+        let _ = u.guncelle(Mesaj::KaynakGeldi(imza, k.id.clone(), Ok((kolonlar, Some("objectid".into())))));
+        assert_eq!(u.yap.kurallar[0].anahtar_kolon, "objectid", "anlık varsayılan açık: birincil anahtar önerilir");
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap().0, YeniAdim::Kosullar);
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap().0, YeniAdim::Gonderim);
+        // Alıcı olmadan ilerlenmez.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap().0, YeniAdim::Gonderim);
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Kime("a@b.gov.tr".into())));
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert!(u.yap.kurallar[0].konu.contains("{{kayit_sayisi}}") && u.yap.kurallar[0].govde.contains("{{tablo}}"), "İçerik adımında konu ve mesaj önerilir");
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniIleri));
+        assert_eq!(u.kural.yeni.unwrap(), (YeniAdim::Dene, YeniAdim::Dene));
+        // Göstergeyle geri gidilir, ileri adımlar açık kalır.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniGit(YeniAdim::Kaynak)));
+        assert_eq!(u.kural.yeni.unwrap(), (YeniAdim::Kaynak, YeniAdim::Dene));
+        // Üstteki Kaydet de son adımın denetiminden geçer: eksik mail aktif kaydedilmez.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Kime(String::new())));
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Aktif(true)));
+        let _ = u.guncelle(Mesaj::Kaydet);
+        assert!(u.kural.yeni.is_some() && u.degisti(), "eksik aktif mail kaydedilmemeli");
+        assert!(u.bildirim.as_ref().is_some_and(|b| b.metin.contains("Aktif etmeden önce")));
+        // Vazgeç: onaydan sonra yeni mail silinir.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniVazgec));
+        assert!(u.onay.is_some());
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::YeniVazgecOnaylandi));
+        assert!(u.yap.kurallar.is_empty() && u.kural.yeni.is_none() && u.onay.is_none());
+        assert!(!u.degisti());
+    }
+
+    #[test]
+    fn anahtar_kolon_yalnizca_anlikta_onerilir() {
+        // Anlık kapalı bir mail açılınca ayar değişmemeli (yersiz "kaydedilmemiş" uyarısı).
+        let mut yap = crate::yapilandirma::Yapilandirma::default();
+        yap.veritabani.sunucu = "127.0.0.1".into();
+        yap.veritabani.veritabani = "db".into();
+        yap.veritabani.kullanici = "k".into();
+        yap.kurallar.push(Kural { ad: "A".into(), tablo: "t".into(), anlik_gonder: false, ..Kural::default() });
+        let mut u = Uygulama::yeni(yap, None);
+        u.kural.sec(&u.yap, 0);
+        let k = u.yap.kurallar[0].clone();
+        let imza = u.kaynak_imzasi(&k);
+        let _ = u.guncelle(Mesaj::KaynakGeldi(imza, k.id.clone(), Ok((vec![Kolon::deneme("id", "int4", 23)], Some("id".into())))));
+        assert!(!u.degisti(), "mail açılınca ayar değişmemeli");
+        // Anlık açılınca anahtar önerilir.
+        let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Anlik(true)));
+        assert_eq!(u.yap.kurallar[0].anahtar_kolon, "id");
+    }
 
     #[test]
     fn kural_duzenleme() {

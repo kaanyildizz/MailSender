@@ -81,15 +81,7 @@ impl Rapor<'_> {
 
 /// 1250 -> "1.250"
 pub fn binlik(n: usize) -> String {
-    let s = n.to_string();
-    let mut o = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
-            o.push('.');
-        }
-        o.push(c);
-    }
-    o
+    binlik_metin(&n.to_string())
 }
 
 /// Dosya adında güvenli olmayan karakterleri temizler, Türkçe harfleri sadeleştirir.
@@ -118,6 +110,57 @@ pub fn dosya_adi(ad: &str) -> String {
     }
     let o: String = o.trim_matches('_').chars().take(60).collect();
     if o.is_empty() { "liste".into() } else { o }
+}
+
+/// Ondalıklı sayıyı Türkçe biçimde yazar: "2300.25" -> "2.300,25",
+/// "-1234567.5" -> "-1.234.567,5". Veritabanının verdiği ondalık hane sayısı
+/// korunur. Sayı biçiminde olmayan değer ("NaN", "1e+20") olduğu gibi döner.
+pub fn sayi_tr(v: &str) -> String {
+    let s = v.trim();
+    let (isaret, govde) = match s.strip_prefix('-') {
+        Some(g) => ("-", g),
+        None => ("", s),
+    };
+    let (tam, kesir) = match govde.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (govde, None),
+    };
+    if tam.is_empty() || !tam.bytes().all(|b| b.is_ascii_digit()) || kesir.is_some_and(|k| k.is_empty() || !k.bytes().all(|b| b.is_ascii_digit())) {
+        return v.to_string();
+    }
+    let mut o = String::from(isaret);
+    o.push_str(&binlik_metin(tam));
+    if let Some(k) = kesir {
+        o.push(',');
+        o.push_str(k);
+    }
+    o
+}
+
+fn binlik_metin(rakamlar: &str) -> String {
+    let mut o = String::new();
+    for (i, c) in rakamlar.chars().enumerate() {
+        if i > 0 && (rakamlar.len() - i) % 3 == 0 {
+            o.push('.');
+        }
+        o.push(c);
+    }
+    o
+}
+
+/// Değerin mailde ve PDF'te gösterilen hali (ondalıklar Türkçe biçimde).
+pub fn goster(bicim: Bicim, v: &str) -> String {
+    match bicim {
+        Bicim::Ondalik => sayi_tr(v),
+        _ => v.to_string(),
+    }
+}
+
+/// Boşluk içermeyen kısa değerler (ruhsat no, kod, e-posta) satır kırılmadan
+/// yazılır; tireden veya eğik çizgiden bölünmesin.
+pub fn bolunmez(v: &str) -> bool {
+    let n = v.chars().count();
+    n > 0 && n <= 40 && !v.chars().any(char::is_whitespace)
 }
 
 fn tarih_coz(s: &str) -> Option<(u16, u8, u8, u8, u8)> {
@@ -166,10 +209,34 @@ pub fn excel(r: &Rapor) -> Result<Vec<u8>> {
     let hucre_f = Format::new().set_border(FormatBorder::Thin).set_border_color(renk(CIZGI)).set_align(FormatAlign::Top);
     let tarih_f = hucre_f.clone().set_num_format("dd.mm.yyyy").set_align(FormatAlign::Left);
     let zaman_f = hucre_f.clone().set_num_format("dd.mm.yyyy hh:mm").set_align(FormatAlign::Left);
+    // Uzun metinler kolon genişliğinde alt satıra geçer.
+    let sarili_f = hucre_f.clone().set_text_wrap();
+    // Kolon başına biçim: ondalıklarda binlik ayraç ve kolondaki en fazla ondalık hane
+    // (Türkçe Excel'de 2.300,25 görünür; değer yine sayıdır). Uzun metinler sarılır.
+    let ornek = &r.kayitlar[..r.kayitlar.len().min(2000)];
+    let kolon_f: Vec<Format> = r
+        .sutunlar
+        .iter()
+        .map(|s| match s.bicim {
+            Bicim::Ondalik => {
+                let hane = ornek
+                    .iter()
+                    .filter_map(|d| r.deger(d, s))
+                    .filter_map(|v| v.split_once('.').map(|(_, k)| k.len()))
+                    .max()
+                    .unwrap_or(0)
+                    .min(6);
+                if hane == 0 { hucre_f.clone() } else { hucre_f.clone().set_num_format(format!("#,##0.{}", "0".repeat(hane))) }
+            }
+            Bicim::Metin if ornek.iter().filter_map(|d| r.deger(d, s)).any(|v| v.chars().count() > 58) => sarili_f.clone(),
+            _ => hucre_f.clone(),
+        })
+        .collect();
 
     let ws = wb.add_worksheet();
     ws.set_name("Kayıtlar")?;
     let mut genislik: Vec<usize> = r.sutunlar.iter().map(|s| s.baslik.chars().count()).collect();
+    let mut deger_genisligi = vec![0usize; r.sutunlar.len()];
     for (c, s) in r.sutunlar.iter().enumerate() {
         ws.write_string_with_format(0, c as u16, &s.baslik, &baslik_f)?;
     }
@@ -184,12 +251,13 @@ pub fn excel(r: &Rapor) -> Result<Vec<u8>> {
             };
             if i < 2000 {
                 genislik[c] = genislik[c].max(v.chars().count());
+                deger_genisligi[c] = deger_genisligi[c].max(v.chars().count());
             }
             let yazildi = match s.bicim {
-                Bicim::Sayi => match v.parse::<f64>() {
+                Bicim::Sayi | Bicim::Ondalik => match v.parse::<f64>() {
                     // 15 haneden uzun sayılar (ör. büyük kimlik numaraları) hassasiyet kaybetmesin diye metin kalır.
-                    Ok(n) if n.is_finite() && v.trim_start_matches('-').len() <= 15 => {
-                        ws.write_number_with_format(satir, c16, n, &hucre_f)?;
+                    Ok(n) if n.is_finite() && v.trim_start_matches('-').replace('.', "").len() <= 15 => {
+                        ws.write_number_with_format(satir, c16, n, &kolon_f[c])?;
                         true
                     }
                     _ => false,
@@ -210,14 +278,16 @@ pub fn excel(r: &Rapor) -> Result<Vec<u8>> {
             if !yazildi {
                 // Excel hücresi en fazla 32767 karakter alır.
                 let v: String = v.chars().take(32_000).collect();
-                ws.write_string_with_format(satir, c16, &v, &hucre_f)?;
+                ws.write_string_with_format(satir, c16, &v, &kolon_f[c])?;
             }
         }
     }
     for (c, s) in r.sutunlar.iter().enumerate() {
         let w = match s.bicim {
-            Bicim::Tarih => 12,
-            Bicim::TarihSaat => 17,
+            Bicim::Tarih => 12.max(s.baslik.chars().count() + 2),
+            Bicim::TarihSaat => 17.max(s.baslik.chars().count() + 2),
+            // Binlik ayraçlar için pay
+            Bicim::Ondalik => (genislik[c].max(deger_genisligi[c] + deger_genisligi[c] / 3) + 2).clamp(8, 30),
             _ => (genislik[c] + 2).clamp(8, 60),
         };
         ws.set_column_width(c as u16, w as f64)?;
@@ -387,20 +457,28 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
     let satir_y = boyut * 1.3;
     let alan = SAYFA_G - 2.0 * KENAR;
 
-    // Kolon genişlikleri: doğal genişlik (başlık ve ilk kayıtlar), en az başlığın en uzun kelimesi.
+    // Kolon genişlikleri: doğal genişlik (başlık ve ilk kayıtlar) ve en az
+    // genişlik. En az genişlik, başlığın ve değerlerin en uzun kelimesidir;
+    // böylece kelimeler (ör. "Çanakkale", "YR-2026/00060") harf harf bölünmez,
+    // uzun açıklamalar kalan yeri kullanır.
+    const KELIME_AZAMI: f32 = 130.0;
     let mut dogal = Vec::new();
     let mut en_az = Vec::new();
     for s in r.sutunlar {
         let b = kalin.genislik(&s.baslik, boyut).min(150.0);
-        let kelime = s.baslik.split_whitespace().map(|k| kalin.genislik(k, boyut)).fold(0.0, f32::max);
+        let mut kelime = s.baslik.split_whitespace().map(|k| kalin.genislik(k, boyut)).fold(0.0, f32::max);
         let mut w = b;
         for d in r.kayitlar.iter().take(500) {
             if let Some(v) = r.deger(d, s) {
+                let v = goster(s.bicim, &v);
                 w = w.max(normal.genislik(&v, boyut).min(230.0));
+                kelime = v.split_whitespace().map(|k| normal.genislik(k, boyut)).fold(kelime, f32::max);
             }
         }
-        dogal.push(w + 2.0 * DOLGU_X);
-        en_az.push((kelime.min(110.0) + 2.0 * DOLGU_X).max(28.0));
+        // 1 pt pay: ölçülen genişlik sınıra tam denk gelince yuvarlama yüzünden
+        // son harf alt satıra düşmesin ("Parse" / "l").
+        dogal.push(w + 2.0 * DOLGU_X + 1.0);
+        en_az.push((kelime.min(KELIME_AZAMI).min(w) + 2.0 * DOLGU_X + 1.0).max(28.0));
     }
     let toplam_dogal: f32 = dogal.iter().sum();
     let toplam_en_az: f32 = en_az.iter().sum();
@@ -435,7 +513,7 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
             .sutunlar
             .iter()
             .zip(&genislikler)
-            .map(|(s, w)| normal.sar(&r.deger(d, s).unwrap_or_default(), boyut, w - 2.0 * DOLGU_X, HUCRE_AZAMI_SATIR))
+            .map(|(s, w)| normal.sar(&goster(s.bicim, &r.deger(d, s).unwrap_or_default()), boyut, w - 2.0 * DOLGU_X, HUCRE_AZAMI_SATIR))
             .collect();
         let n = hucreler.iter().map(Vec::len).max().unwrap_or(1).max(1);
         satirlar.push(Satir { yukseklik: n as f32 * satir_y + 2.0 * DOLGU_Y, hucreler });
@@ -530,7 +608,7 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
         for (c, satirlar_) in baslik_hucreleri.iter().enumerate() {
             for (li, metin) in satirlar_.iter().enumerate() {
                 let by = y + DOLGU_Y + 1.0 + li as f32 * satir_y + boyut * 0.95;
-                let x = if r.sutunlar[c].bicim == Bicim::Sayi {
+                let x = if matches!(r.sutunlar[c].bicim, Bicim::Sayi | Bicim::Ondalik) {
                     x_konum[c] + genislikler[c] - DOLGU_X - kalin.genislik(metin, boyut)
                 } else {
                     x_konum[c] + DOLGU_X
@@ -548,7 +626,7 @@ pub fn pdf(r: &Rapor, logo: Option<(&[u8], &str)>) -> Result<Vec<u8>> {
             kutu(&mut s, KENAR, y + satir.yukseklik - 0.5, alan, 0.5, CIZGI);
             s.set_fill(Some(dolgu(YAZI)));
             for (c, hucre) in satir.hucreler.iter().enumerate() {
-                let sag = r.sutunlar[c].bicim == Bicim::Sayi;
+                let sag = matches!(r.sutunlar[c].bicim, Bicim::Sayi | Bicim::Ondalik);
                 for (li, metin) in hucre.iter().enumerate() {
                     if metin.is_empty() {
                         continue;
@@ -595,6 +673,14 @@ mod testler {
         assert_eq!(tarih_coz("05.03.2026"), Some((2026, 3, 5, 0, 0)));
         assert_eq!(tarih_coz("05.03.2026 14:07"), Some((2026, 3, 5, 14, 7)));
         assert_eq!(tarih_coz("bozuk"), None);
+        assert_eq!(sayi_tr("2300.25"), "2.300,25");
+        assert_eq!(sayi_tr("-1234567.5"), "-1.234.567,5");
+        assert_eq!(sayi_tr("1025"), "1.025");
+        assert_eq!(sayi_tr("0.5"), "0,5");
+        assert_eq!(sayi_tr("NaN"), "NaN");
+        assert_eq!(sayi_tr("1e+20"), "1e+20");
+        assert_eq!(goster(Bicim::Sayi, "123456"), "123456", "tamsayılar (ada, parsel, id) olduğu gibi");
+        assert!(bolunmez("YR-2026/00060") && !bolunmez("Kontrol edildi") && !bolunmez(""));
     }
 
     #[test]

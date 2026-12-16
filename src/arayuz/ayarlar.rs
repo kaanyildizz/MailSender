@@ -192,9 +192,15 @@ fn anahtar<'a>(acik: bool, acik_yazi: &'a str, kapali_yazi: &'a str, mesaj: impl
     .into()
 }
 
-/// Test sonucunun tek satırlık gösterimi.
-fn sonuc<'a, T>(d: &'a Option<Yukleme<T>>, basari: impl Fn(&'a T) -> String) -> Oge<'a, Mesaj> {
+/// Test sonucunun gösterimi; hata varsa altında ne yapılması gerektiği.
+fn sonuc<'a, T>(d: &'a Option<Yukleme<T>>, ipucu: Option<&'static str>, basari: impl Fn(&'a T) -> String) -> Oge<'a, Mesaj> {
     match d {
+        Some(Yukleme::Hata(e)) if let Some(i) = ipucu => column![
+            text(e.as_str()).size(13).color(tema::HATA_KOYU),
+            bilesen::serit(Tur::Bilgi, format!("Ne yapmalı: {i}")),
+        ]
+        .spacing(8)
+        .into(),
         None => bilesen::aciklama(""),
         Some(Yukleme::Yukleniyor) => bilesen::aciklama("Deneniyor…"),
         Some(Yukleme::Hazir(v)) => row![bilesen::ikon(ikon::ONAY, 16.0, tema::BASARI_KOYU), text(basari(v)).size(13).font(KALIN).color(tema::BASARI_KOYU)]
@@ -269,7 +275,10 @@ impl Uygulama {
     pub(super) fn vt_test_et(&mut self) -> Task<Mesaj> {
         self.vt_testi = Some(Yukleme::Yukleniyor);
         let yap = self.yap.clone();
-        Task::perform(async move { crate::motor::vt_test(&yap).await.map_err(|e| format!("{e:#}")) }, Mesaj::VtTestGeldi)
+        Task::perform(
+            async move { crate::motor::vt_test(&yap).await.map_err(|e| (crate::vt::hata_metni(&e), crate::vt::hata_ipucu(&e))) },
+            Mesaj::VtTestGeldi,
+        )
     }
 
     pub(super) fn smtp_test_et(&mut self) -> Task<Mesaj> {
@@ -318,7 +327,7 @@ impl Uygulama {
         iki_sutunlu(move || self.veritabani_parcalari())
     }
 
-    fn veritabani_parcalari(&self) -> Parcalar<'_> {
+    pub(super) fn veritabani_parcalari(&self) -> Parcalar<'_> {
         let v = &self.yap.veritabani;
         let ust: Vec<Oge<'_, Mesaj>> = eksik_seridi(vt_eksikleri(&self.yap)).into_iter().collect();
         let baglanti = column![
@@ -350,7 +359,7 @@ impl Uygulama {
                 Some(ikon::VERITABANI),
                 (!deneniyor).then_some(Mesaj::VtTest)
             ),
-            container(sonuc(&self.vt_testi, |(kullanici, _, n)| format!("Bağlantı başarılı. Kullanıcı: {kullanici} · {n} tablo/view görülebiliyor"))).width(Fill),
+            container(sonuc(&self.vt_testi, self.vt_ipucu, |(kullanici, _, n)| format!("Bağlantı başarılı. Kullanıcı: {kullanici} · {n} tablo/view görülebiliyor"))).width(Fill),
         ]
         .spacing(14)
         .align_y(Center);
@@ -378,7 +387,7 @@ impl Uygulama {
         iki_sutunlu(move || self.eposta_parcalari())
     }
 
-    fn eposta_parcalari(&self) -> Parcalar<'_> {
+    pub(super) fn eposta_parcalari(&self) -> Parcalar<'_> {
         let s = &self.yap.smtp;
         let ust: Vec<Oge<'_, Mesaj>> = eksik_seridi(smtp_eksikleri(&self.yap)).into_iter().collect();
 
@@ -471,7 +480,7 @@ impl Uygulama {
                     Some(ikon::GONDER),
                     (!deneniyor).then_some(Mesaj::SmtpTest)
                 ),
-                container(sonuc(&self.smtp_testi, |a| format!("Test maili {a} adresine gönderildi."))).width(Fill),
+                container(sonuc(&self.smtp_testi, self.smtp_ipucu, |a| format!("Test maili {a} adresine gönderildi."))).width(Fill),
             ]
             .spacing(14)
             .align_y(Center),
@@ -489,7 +498,7 @@ impl Uygulama {
         iki_sutunlu(move || self.kurum_parcalari())
     }
 
-    fn kurum_parcalari(&self) -> Parcalar<'_> {
+    pub(super) fn kurum_parcalari(&self) -> Parcalar<'_> {
         let k = &self.yap.kurum;
         let bilgiler = column![
             alan("Bakanlık", None, girdi("Ör. Çevre, Şehircilik ve İklim Değişikliği Bakanlığı", &k.bakanlik_adi, AyarMesaji::Bakanlik)),
@@ -550,8 +559,9 @@ impl Uygulama {
         if let Some((ad, Some(h))) = &self.logo_onizleme
             && *ad == k.logo_dosyasi.trim()
         {
-            ust = ust.push(image(h.clone()).height(48).width(Shrink));
-            ust = ust.push(bilesen::bosluk(6.0));
+            // Mailde de 64 px; genişlik orana göre.
+            ust = ust.push(image(h.clone()).height(64).width(Shrink));
+            ust = ust.push(bilesen::bosluk(8.0));
         }
         let satirlar = [
             (k.bakanlik_adi.trim(), 15, true, tema::MAIL_SIYAH),

@@ -38,7 +38,7 @@ impl ServisIslemi {
         }
     }
 
-    fn surerken(self) -> &'static str {
+    pub(super) fn surerken(self) -> &'static str {
         match self {
             Self::Kur => "Kuruluyor…",
             Self::Kaldir => "Kaldırılıyor…",
@@ -350,7 +350,8 @@ impl Uygulama {
                 aktif
             )),
             bilesen::aciklama("Koşula uyan kayıtlar her mail tanımı için tek bir mailde tablo olarak gider; kayıtların tamamı Excel ve PDF olarak eklenir."),
-            bilesen::aciklama("Veritabanına yalnızca okuma yapılır. Hangi kayıt için mail gittiği programın kendi klasöründe tutulur; aynı kayıt aynı mailde ikinci kez listelenmez."),
+            bilesen::aciklama("Her mail, gönderildiği anda koşula uyan kayıtların tamamını içerir. Anlık gönderimde mail, koşula yeni bir kayıt girince; zamanlanmış gönderimde seçilen gün ve saatte gider."),
+            bilesen::aciklama("Veritabanına yalnızca okuma yapılır. Gönderim kayıtları programın kendi klasöründe tutulur (veri\\mailsender.db)."),
             bilesen::aciklama("Gönderilemeyen maillerin nedeni ve ne yapılması gerektiği Loglar sayfasında yazar."),
         ]
         .spacing(10);
@@ -483,7 +484,7 @@ fn ayar_girdi<'a>(yer_tutucu: &'a str, deger: &str, mesaj: impl Fn(String) -> Ay
 }
 
 /// Bilinen nedenler için kullanıcıya ne yapması gerektiğini söyler.
-fn ne_yapmali(neden: &str) -> Option<&'static str> {
+pub(super) fn ne_yapmali(neden: &str) -> Option<&'static str> {
     let n = neden.to_lowercase();
     let var = |a: &[&str]| a.iter().any(|x| n.contains(x));
     Some(if var(&["koşula uyan kayıt yok"]) {
@@ -504,6 +505,8 @@ fn ne_yapmali(neden: &str) -> Option<&'static str> {
         "E-posta sayfasında kullanıcı adı ve şifreyi kontrol edin. Microsoft 365'te bu hesap için SMTP gönderiminin (SMTP AUTH) BT tarafından açılmış olması gerekir."
     } else if var(&["5.7.60", "sendas", "send as"]) {
         "Gönderen adresi, oturum açılan hesapla aynı olmalı veya bu hesaba o adres adına gönderme yetkisi verilmeli."
+    } else if var(&["5.7.1 ", "relay", "relaying"]) {
+        "Mail sunucusu bu bilgisayardan veya bu gönderen adresinden gönderime izin vermiyor. BT'den bu bilgisayarın IP adresi için relay izni isteyin ya da E-posta sayfasında \"Kullanıcı adı ve şifre\" ile kimlik doğrulamayı açın."
     } else if var(&["5.1.1", "5.1.10", "recipient", "mailbox unavailable"]) {
         "Alıcı adresini kontrol edin; mail sunucusu bu adresi tanımıyor."
     } else if var(&["5.3.4", "552", "too large"]) {
@@ -538,6 +541,7 @@ mod testler {
     fn ne_yapmali_onerileri() {
         assert!(ne_yapmali("Koşula uyan kayıt yok; mail gönderilmedi (zamanlanmış gönderim).").unwrap().contains("Eşleşen kayıtları say"));
         assert!(ne_yapmali("kalıcı hata: Sunucu kimlik doğrulama istiyor; kullanıcı adı ve şifre girin (permanent error (530): 5.7.57)").unwrap().contains("Kullanıcı adı ve şifre"));
+        assert!(ne_yapmali("Test maili gönderilemedi: permanent error (550): 5.7.1 Unable to relay").unwrap().contains("relay izni"));
         assert!(ne_yapmali("bambaşka bir şey").is_none());
     }
 }

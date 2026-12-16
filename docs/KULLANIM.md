@@ -4,7 +4,17 @@ Bu sayfa mail tanımlamayı, mailin görünümünü ve takibi anlatır. Kurulum 
 
 ## 1. Mail oluşturma
 
-Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. Sağdaki düzenleyici yukarıdan aşağıya şu bölümlerden oluşur. Eksik bir şey varsa düzenleyicinin üstünde "Tamamlanması gerekenler" şeridi görünür.
+Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın (kurulum sihirbazının sonundaki **İlk maili oluştur** da aynı yere gelir).
+
+**Yeni mail adım adım hazırlanır:** **Veri kaynağı → Koşullar → Gönderim ve alıcılar → İçerik → Dene ve aktif et**.
+
+- Üstteki adım göstergesi nerede olduğunuzu gösterir; geçtiğiniz adımlara üzerine tıklayarak dönebilirsiniz. Alttaki **Geri** ve **İleri** ile adımlar arasında gezinirsiniz.
+- Bir adımda eksik varsa (tablo seçilmedi, alıcı yok, kolonlar henüz okunmadı…) **İleri** kapalıdır ve altta ne gerektiği yazar.
+- **İçerik** adımına geldiğinizde konu ve mesaj boşsa kullanılabilir bir örnekle doldurulur; dilediğiniz gibi değiştirin.
+- Son adımda **Eşleşen kayıtları say** ve **Örnek mail gönder** ile deneyip maili **Aktif** veya **Pasif** olarak kaydedersiniz. Aktif kaydedilen mail, koşula o an uyan kayıtlarla hemen bir kez gönderilir; bu adımda bu yazar. Servis çalışmıyorsa da uyarı çıkar.
+- **Vazgeç** yeni maili (onay sorduktan sonra) siler.
+
+Kaydedilmiş bir mail sonradan açıldığında tüm bölümler tek sayfada, yukarıdan aşağıya düzenlenir. Eksik bir şey varsa düzenleyicinin üstünde "Tamamlanması gerekenler" şeridi görünür. Bölümler:
 
 1. **Genel**: mailin adı ve **Aktif/Pasif** anahtarı. Maili hazırlarken pasif tutun, denedikten sonra açın.
 2. **Veri kaynağı**:
@@ -21,7 +31,7 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
    - **Kalan süre (tarih)**: bir tarih kolonu seçip işlem olarak "kalan süre (tarih)"i seçin, sayıyı ve birimi (gün, hafta, ay, yıl) girin. Tarihi **bugün ile bugünden itibaren N birim sonrası arasında** olan kayıtlar seçilir; tarihi geçmiş ve boş olanlar dahil edilmez. Süre her gün yeniden hesaplanır. Örnek: `yr_bitis_trh` · kalan süre · `1` `ay` → bitiş tarihine 1 aydan az kalan ruhsatlar. Yalnızca tarih (date, timestamp) kolonlarında kullanılabilir.
    - Kalan süre ve sabit koşullar birlikte kullanılabilir, ör. `yr_veren_kurum_adi` eşittir `Çankaya Belediyesi` **ve** `yr_bitis_trh` kalan süre `30 gün`.
 4. **Gönderim**: her mail, gönderim anında koşula uyan **tüm** kayıtları **tek bir mailde tablo olarak** gönderir; kayıtların tamamı ayrıca **Excel ve PDF** olarak eklenir. Kayıt başına ayrı mail gönderilmez.
-   - **Anlık gönder: koşula yeni kayıt girince**: servis veritabanını sürekli dinler (Servis ayarındaki kontrol aralığıyla, varsayılan 30 sn). Koşula daha önce olmayan bir kayıt girdiğinde (yeni eklenen veya güncellenerek koşula giren), o an koşula uyan tüm kayıtlar hemen tek mailde gönderilir. Koşuldan kayıt çıkması mail göndermez. **Anahtar kolon** gerekir: her kaydı tekil tanımlayan kolon (genellikle `objectid` veya `id`); tablo seçilince birincil anahtar önerilir.
+   - **Anlık gönder: koşula yeni kayıt girince**: servis veritabanını sürekli dinler (Servis ayarındaki kontrol aralığıyla, varsayılan 30 sn). Koşula daha önce olmayan bir kayıt girdiğinde (yeni eklenen veya güncellenerek koşula giren), o an koşula uyan tüm kayıtlar hemen tek mailde gönderilir. Koşuldan kayıt çıkması mail göndermez. **Anahtar kolon** gerekir: her kaydı tekil tanımlayan kolon (genellikle `objectid` veya `id`); anlık gönderim açıkken tablo seçilince birincil anahtar önerilir.
    - **Zamanlanmış gönder: seçilen gün ve saatte**: seçilen günlerde ve saatte (ör. her gün 08:00) o an koşula uyan tüm kayıtlar gönderilir; yeni kayıt olmasa da.
    - İkisi birlikte açılabilir (ör. yeni kayıt gelince hemen, ayrıca her sabah tam liste). İkisi de kapalıysa mail yalnızca tanımı değişince gider.
    - **Koşula uyan kayıt yoksa da gönder**: işaretliyse kayıt olmasa da mail gider ("0 kayıt"); işaretli değilse gönderilmez ve log'a yazılır.
@@ -42,8 +52,8 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
      Bilgilerinize
      ```
    - **Mailde gösterilecek kolonlar**: tablonun 100 kolonu olsa da yalnızca seçtikleriniz, seçtiğiniz sırada ve isterseniz kendi başlığınızla gösterilir. Seçim yoksa tüm kolonlar gösterilir.
-   - **Mailde gösterilecek kayıt sayısı** (varsayılan 20): mailin içindeki tabloda en fazla bu kadar kayıt görünür; tamamı eklerdedir. Bkz. bölüm 2.
-   - Tarihler `GG.AA.YYYY`, tarih-saatler `GG.AA.YYYY SS:DD`, evet/hayır değerleri `Evet/Hayır` olarak yazılır.
+   - **Mailde gösterilecek kayıt sayısı** (varsayılan 20): mailin içindeki tabloda en fazla bu kadar kayıt görünür; tamamı eklerdedir. Çok kolonlu tablolarda Gmail sınırı yüzünden daha az kayıt gösterilebilir. Bkz. bölüm 2.
+   - Tarihler `GG.AA.YYYY`, tarih-saatler `GG.AA.YYYY SS:DD`, evet/hayır değerleri `Evet/Hayır` olarak yazılır. Ondalıklı sayılar Türkçe biçimde (`2.300,25`) yazılır; tamsayılar (ada, parsel, kimlik no) olduğu gibi kalır.
 7. **Dene**:
    - **Eşleşen kayıtları say**: koşulu şu an kaç kaydın sağladığını gösterir. Hiç kayıt uymuyorsa kaynaktaki toplam kayıt sayısını ve her koşulun tek başına kaç kayda uyduğunu da gösterir; 0 çıkan koşul, kayıtları eleyen koşuldur. Metin karşılaştırmalarında büyük/küçük harf ve Türkçe karakter farkı önemlidir (`Çankaya Belediyesi` ile `ÇANKAYA BELEDİYESİ` aynı değildir); emin değilseniz **içerir** kullanın.
    - **Örnek mail gönder**: maili, koşula şu an uyan gerçek kayıtlarla doldurup yalnızca E-posta sayfasındaki test adresine gönderir; kayıttaki alıcılara ve CC'ye gitmez, Loglar'a yazılmaz. Konu `[Örnek]` ile başlar ve koşula uyan tüm kayıtlar, eklerle birlikte, gerçek maildeki gibi gönderilir. Koşula uyan kayıt yoksa mail `[kolon_adi]` değerleriyle gider ve konuda bu belirtilir. Kaydetmeniz gerekmez.
@@ -69,18 +79,19 @@ Mail içerikleri **Mailler** sayfasında oluşturulur. **Yeni mail**'e basın. S
 Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı mail gönderilmez. Binlerce kaydı mailin içine koymak hem okunmaz hem de mail şablonunu bozar. Bu yüzden:
 
 - Mail resmi yazışmaya uygun sade bir görünümdedir. Yukarıdan aşağıya:
-  1. Üst bilgi: logo, bakanlık, müdürlük, kurum ve uygulama adı; siyah yazıyla, ortalı.
+  1. Üst bilgi: logo (64 piksel yükseklik, oranı korunur), bakanlık, müdürlük, kurum ve uygulama adı; siyah yazıyla, ortalı ve sıkı, böylece Outlook'un önizleme bölmesinde ilk ekranda mesaj da görünür.
   2. Mesaj: Mailler sayfasında yazdığınız metin.
-  3. Kayıt tablosu: koyu lacivert başlık satırı, ince gri çizgili sıkı satırlar. Tablo mailin genişliğine yayılır; 4'ten fazla kolon varsa mail daha geniş hazırlanır.
-  
-  Yazı tipi her yerde Arial'dır. Outlook dahil yaygın mail programlarında aynı görünür; boş hücreler satırı yükseltmez.
+  3. Kayıt tablosu: koyu lacivert başlık satırı, ince gri çizgili sıkı satırlar. Tablo mailin genişliğine yayılır; 4'ten fazla kolon varsa mail daha geniş hazırlanır. Sayı kolonları sağa yaslıdır. Ruhsat no gibi boşluksuz kısa değerler (`YR-2026/00060`) tireden veya eğik çizgiden bölünmez; uzun açıklamalar gerekirse alt satıra geçer. Telefonda tablo kendi kutusunda yana kaydırılır, mailin geri kalanı ekrana sığar.
   4. Alt bilgi: koyu lacivert zemin üzerinde beyaz yazı ("Bu e-posta … tarafından gönderilmektedir").
+
+  Yazı tipi her yerde Arial'dır. Outlook dahil yaygın mail programlarında aynı görünür; boş hücreler satırı yükseltmez.
 - Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** (varsayılan 20, en fazla 200) kadar kayıt görünür. Kayıt sayısı bunu aşmıyorsa tamamı tabloda yer alır ve ayrıca bir not yazılmaz.
 - Aşıyorsa tablonun hemen altında küçük bir not çıkar:
   > Tabloda 1.250 kaydın ilk 20 tanesi gösterilmektedir. Tüm kayıtlar ekteki Excel ve PDF dosyalarındadır.
+- Gmail, gövdesi yaklaşık 100 KB'ı aşan maillerin sonunu kısaltır ("İleti kısaltıldı") ve alt bilgi görünmez. Bunu önlemek için tablo, mail gövdesi 80 KB'ı geçmeyecek kadar kayıt gösterir. Çok kolonlu tablolarda bu, ayarlanan kayıt sayısından az olabilir (ör. 9 kolonda yaklaşık 30 kayıt); not gerçekte gösterilen sayıyı yazar.
 - Kayıt sayısı ne olursa olsun, tüm kayıtlar **her zaman** iki ek dosya olarak gönderilir:
-  - **Excel (.xlsx)**: başlık satırı sabit ve filtreli; tarihler tarih, sayılar sayı olarak yazılır, sıralanabilir. İkinci sayfada kurum, liste adı, oluşturulma zamanı ve kayıt sayısı vardır.
-  - **PDF**: yatay A4, ilk sayfada logo ve başlık, her sayfada kolon başlıkları ve sayfa numarası. Okunabilirlik için en fazla **5.000** kayıt içerir; daha fazlasında hem PDF'te hem mailde "tamamı Excel dosyasındadır" yazar.
+  - **Excel (.xlsx)**: başlık satırı sabit ve filtreli; tarihler tarih, sayılar sayı olarak yazılır, sıralanabilir. Ondalıklı sayılar binlik ayraçlı ve ondalık haneleriyle görünür (Türkçe Excel'de `2.300,25`) ama sayı olarak kalır. Uzun metinler hücrede alt satıra geçer. İkinci sayfada kurum, liste adı, oluşturulma zamanı ve kayıt sayısı vardır.
+  - **PDF**: yatay A4, ilk sayfada logo ve başlık, her sayfada kolon başlıkları ve sayfa numarası. Kolon genişlikleri içeriğe göre ayarlanır: kelimeler harf harf bölünmez, kısa kolonlar içeriğine göre daralır, uzun açıklamalar kalan genişliği kullanır. Ondalıklı sayılar maildeki gibi Türkçe biçimdedir. Okunabilirlik için en fazla **5.000** kayıt içerir; daha fazlasında hem PDF'te hem mailde "tamamı Excel dosyasındadır" yazar.
 - Mail, ekler dahil **Azami mail boyutu**'nu (E-posta sayfası, varsayılan 20 MB) geçmez. Önce Excel'e yer ayrılır. PDF sığmazsa eklenmez; Excel de sığmazsa yalnızca ilk kayıtları içerir. Her iki durumda da mailde nedeni yazar.
 - Ek dosya adları mailin adından ve zamandan oluşur, ör. `Tahsisi_bitecek_tasinmazlar_raporu_20261210_0830.xlsx`.
 
@@ -120,8 +131,8 @@ Log dosyasında şifre, kayıtların değerleri ve mail metni yer almaz; yalnız
 
 | Belirti | Neden ve çözüm |
 |---|---|
-| Veritabanı testi: "Hedef makine etkin olarak reddetti" / bağlantı zaman aşımı | Sunucu adı veya port yanlış, PostgreSQL bu bilgisayardan bağlantı kabul etmiyor ya da güvenlik duvarı engelliyor. Veritabanı yöneticisinden `pg_hba.conf` ve port erişimini kontrol etmesini isteyin. |
-| Veritabanı testi: "password authentication failed" | Kullanıcı adı veya şifre yanlış. Şifreyi yeniden yazıp **Kaydet**'e basın. |
+| Veritabanı testi başarısız | Hatanın altındaki **Ne yapmalı** kutusuna bakın. Sık nedenler: sunucu adı veya port yanlış, PostgreSQL bu bilgisayardan bağlantı kabul etmiyor (`pg_hba.conf`, hata kodu `28000`) ya da güvenlik duvarı engelliyor. Veritabanı yöneticisinden erişimi kontrol etmesini isteyin. |
+| Veritabanı testi: "password authentication failed" veya "sunucu hata kodu 28P01" | Kullanıcı adı veya şifre yanlış. Şifreyi yeniden yazıp **Kaydet**'e basın. |
 | Tablo listesinde tablo görünmüyor | Kullanıcının o tabloda SELECT veya şemada USAGE yetkisi yok (bkz. KURULUM bölüm 2). |
 | Test maili: "530 … not authenticated" | Sunucu oturum açma istiyor. Kimlik doğrulamayı **Kullanıcı adı ve şifre** yapın. |
 | Test maili: "relay access denied" / "550" | Relay bu bilgisayarın IP'sine veya gönderen adresine izin vermiyor. Mail yöneticisinden izin isteyin ya da kullanıcı adı ve şifre ile gönderin. |

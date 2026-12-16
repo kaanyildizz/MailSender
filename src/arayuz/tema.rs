@@ -186,6 +186,40 @@ pub fn rozet(tur: Tur) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Adım göstergesindeki bir adımın durumu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdimDurumu {
+    Gecti,
+    Simdiki,
+    Sonra,
+}
+
+/// Adım göstergesindeki numaralı daire.
+pub fn adim_dairesi(d: AdimDurumu) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let (zemin, kenarlik, yazi) = match d {
+            AdimDurumu::Gecti => (BASARI, BASARI, Color::WHITE),
+            AdimDurumu::Simdiki => (ANA, ANA, Color::WHITE),
+            AdimDurumu::Sonra => (KART, CIZGI_KOYU, SOLUK),
+        };
+        container::Style { background: Some(zemin.into()), text_color: Some(yazi), border: kenar(kenarlik, 1.5, 13.0), ..container::Style::default() }
+    }
+}
+
+/// Adımları birleştiren çizgi; geçilen adımlarda yeşil.
+pub fn adim_cizgisi(gecti: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style { background: Some(if gecti { BASARI } else { CIZGI_KOYU }.into()), ..container::Style::default() }
+}
+
+/// Sihirbazın alt düğme şeridi.
+pub fn alt_serit(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(KART.into()),
+        border: Border { color: CIZGI, width: 1.0, radius: 0.0.into() },
+        ..container::Style::default()
+    }
+}
+
 pub fn karartma(_: &Theme) -> container::Style {
     container::Style { background: Some(Color { a: 0.45, ..color!(0x0C111D) }.into()), ..container::Style::default() }
 }
