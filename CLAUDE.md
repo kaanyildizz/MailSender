@@ -1,0 +1,83 @@
+# MailSender (genel ürün): Claude için proje notları
+
+Herhangi bir kurumda kullanılacak **genel** ürün. PostgreSQL'deki bir tablo,
+view veya SELECT sorgusunda koşula uyan kayıtları tek bir kurumsal mailde tablo
+olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
+çift tıklanınca yerel pencere (yönetim arayüzü), `--servis` ile Windows servisi.
+
+- Kullanıcıya yönelik belgeler: `README.md`, `docs/KURULUM.md`, `docs/KULLANIM.md`. Davranış değişince bunları da güncelle.
+- Sürüm **1.0.0'da kalır** (ürün henüz yayınlanmadı; kullanıcı ara sürüm numarasını reddetti).
+- MERBİS'e özel eski uygulama **ayrı projedir**: `C:\ClaudeMD\MERBIS\MailSender` (GitHub `kaanyildizz/MerbisMailSender`). Ona dokunma, bu repoya kod taşıma.
+
+## Ürün kararları (kullanıcının, değiştirme)
+
+- Arayüz yerel pencere (iced 0.14, tiny-skia). **Tarayıcı arayüzü yasak.**
+- Tüm adlar genel: exe, servis ve iş adı `MailSender`. Kuruma özel ad yok.
+- Kullanıcıya görünen metinlerde "kural" değil **"mail"** ("Mailler" sayfası, "Yeni mail", "Mail adı"). Koddaki adlar `kural` kalır. Geçmiş sayfasının adı "Loglar".
+- Kurum veritabanı **yalnızca okunur**. Gönderim durumu exe dizinindeki yerel SQLite'ta (`veri\mailsender.db`).
+- Alıcılar yalnızca sabit Kime ve CC adresleri.
+- Ayarlar exe yanındaki `config.toml`'da. Şifreler Windows DPAPI (makine kapsamı) ile şifreli; arayüz açılışta çözer.
+- Mail alt bilgisi sabit: "Bu e-posta <uygulama adı> tarafından gönderilmektedir. Lütfen yanıtlamayınız." ve altında "<bakanlık> - <müdürlük>".
+
+## Gönderim modeli
+
+- Her mail, gönderim anında koşula uyan **tüm** kayıtları içerir. Kayıt başına takip yok, "bir kez gönderildi" yok (kullanıcı reddetti). Gövdede önizleme (`onizleme_sayisi`, en fazla 200), tamamı XLSX ve PDF ekinde.
+- Mail başına iki ayrı seçenek, ikisi birlikte açılabilir:
+  - **Anlık** (`anlik_gonder` + `anahtar_kolon`): servis sürekli dinler. Koşula yeni anahtar girince mail hemen gider. Koşuldan çıkan kayıt ve servisin yeniden başlaması mail göndermez. Anahtar listesi SQLite `anlik_anahtar` / `anlik_taban` tablolarında.
+  - **Zamanlanmış** (`zamanli_gonder` + `rapor_gunleri` + `rapor_saati`): seçilen gün ve saatte. Servis o saatte kapalıysa 12 saat içinde gönderilir.
+- **Tanım değişince hemen bir kez** gönderilir: mail aktif edilince veya kaynak, koşullar, gönderim ayarları ya da alıcılar değişince (`Kural::tanim_imzasi`, `IMZA_ONEKI = "v3"`). Konu, mesaj ve kolon değişikliği göndermez.
+- Aynı anda birden çok olay sıradaysa tek mail gider.
+- Koşula uyan kayıt yoksa mail gitmez, `bos_rapor_gonder` açıksa gider.
+- Sürüm geçişi **mail göndermez**: eski imza (önek farklı) sessizce benimsenir, eski kuyruk iptal edilir.
+- Koşullar AND ile bağlanır. "kalan süre (tarih)" koşulu (`Islem::KalanSure`): tarih kolonu bugün ile bugün + N gün/hafta/ay/yıl arasında. Geçmiş ve boş tarihler hariç. Yalnızca date/timestamp kolonlarında.
+- Mesajda `{{kayit_sayisi}}`, `{{tarih}}` ve `{{tablo}}` (tablonun yeri; yoksa mesajın altı). Konuda yalnızca ilk ikisi.
+- Eski ayar anahtarları (`gonderim`, `bekleme_sn`, `mevcutlara_gonder`, ...) okunur ama yazılmaz.
+
+## Kod haritası
+
+| Dosya | Görev |
+|---|---|
+| `src/main.rs` | Giriş: pencere, `--servis`, `--on-planda` (konsolda servis döngüsü, testlerde kullanılır) |
+| `src/motor.rs` | Servis döngüsü: imza/zamanlama (`zamanla`), anlık tespit (`kontrol_et`), kuyruk gönderimi (`kuyrugu_gonder`), loglar |
+| `src/vt.rs` | PostgreSQL okuma: `planla` (kaynak + koşullar, parametreli SQL), `eslesenler`, `eslesen_anahtarlar`, `sayi` |
+| `src/kayit.rs` | Yerel SQLite: `gonderim`, `kural_baslangic` (imza), anlık anahtarlar |
+| `src/yapilandirma.rs` | `config.toml` modeli (`Kural`, `Kosul`, `Islem`, `SureBirimi`), imza ve özet metinleri, eski ayar dönüşümü |
+| `src/sablon.rs` | Mail HTML/düz metin, `{{tablo}}` yerleşimi, kaçışlama |
+| `src/ek.rs` | XLSX (rust_xlsxwriter) ve PDF (krilla) ekleri |
+| `src/mail.rs` | SMTP (lettre) |
+| `src/sifreleme.rs` | DPAPI ile şifre saklama |
+| `src/servis.rs` | Windows servis kur/kaldır/başlat/durdur |
+| `src/arayuz/` | iced arayüzü: `kurallar.rs` (Mailler sayfası), `ayarlar.rs` (Veritabanı, E-posta, Kurum), `izleme.rs` (Servis, Loglar), `tema.rs`, `bilesen.rs` |
+| `build.rs` | İkon ve manifest gömer; `MAILSENDER_YONETICISIZ=1` yoksa `requireAdministrator` |
+
+## Güvenlik kuralları (kesin)
+
+- Kurum DB'sine yalnızca SELECT; tüm SQL parametreli, kolon adları DB'den doğrulanıp tırnaklanır. SQL injection'a açık hiçbir yol olmamalı.
+- Kurumun kullanıcı tablosu üzerinden asla işlem yapılmaz.
+- Şifreler sohbette istenmez, loglara yazılmaz. Loglarda kayıt değerleri ve mail gövdesi olmaz (anlık gönderimde yalnızca yeni anahtarlar, en fazla 20).
+- Gerçek kurum relay'ini asla test etme. Testler 127.0.0.1'de yerel SMTP yakalayıcı ve yerel PostgreSQL ile.
+- DB değişiklikleri kullanıcıya SQL olarak verilir; canlı veya kurum DB'sinde sen çalıştırma.
+- Yalnızca kendi başlattığın süreçleri durdur (PID veya görev kimliğiyle).
+
+## Derleme ve test
+
+- Testler ve hata ayıklama derlemesi yönetici istemesin diye: `MAILSENDER_YONETICISIZ=1 cargo test` / `cargo build`.
+- Sürüm derlemesi bu değişken **olmadan**: `cargo build --release`; ardından exe'de `requireAdministrator` geçtiğini kontrol et.
+- Arayüz ekran görüntüsü testi: `MS_GORUNTU_AYAR=<config.toml> MS_GORUNTU_CIKTI=<klasör> MS_GORUNTU_SAYFALAR=1 MS_GORUNTU_KURALLAR=zzz cargo test goruntu -- --ignored`.
+- Uçtan uca: exe'yi `--on-planda` ile geçici bir dizinde, yerel PostgreSQL (ör. port 55432) ve yerel SMTP yakalayıcıyla çalıştır; gelen `.eml` dosyalarını kontrol et.
+
+## Her değişikliğin sonu (kullanıcı istemeden yapılır)
+
+1. Commit (Türkçe mesaj) ve `git -c credential.helper=manager push origin main`.
+2. Paket: `dist/_paket/MailSender-1.0.0` (exe, `docs/KURULUM.md`, `docs/KULLANIM.md`, `varliklar/yazitipi/LICENSE_DEJAVU.txt`) → `dist\MailSender-1.0.0.zip` → `indir/` klasörüne kopyala (indirme paketi repoda, `main`'de).
+3. Exe ve belgeleri `canli\yeni`'ye koy.
+4. MailSender penceresi açık değilse `canli\guncelle.ps1`'i yönetici olarak başlat:
+   `Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoExit','-NoProfile','-File','"C:\ClaudeMD\MAILSENDER\canli\guncelle.ps1"'`
+   Kullanıcı yalnızca Windows onayına Evet der; güncelleme penceresine tıklarsa betik duraklar (Esc ile devam).
+5. Doğrula: `canli\MailSender\MailSender.exe` özeti yeni exe ile aynı, servis RUNNING, log'da beklenen satırlar.
+
+## Canlı kurulum (kullanıcının kendi bilgisayarı)
+
+- `canli\MailSender`: servis buradan çalışır. `config.toml` ACL ile kilitli, okunamaz. Loglar (`logs\`) ve `veri\mailsender.db` okunabilir; DB'yi yalnızca salt okunur aç (`file:...?mode=ro`).
+- Claude yönetici değil; yükseltilmiş adımları kullanıcı onaylar.
+- `dist\MailSender-1.0.0` klasörünü silme.
