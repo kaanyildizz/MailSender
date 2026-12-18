@@ -619,7 +619,7 @@ impl Uygulama {
 fn logoyu_kopyala(kaynak: &std::path::Path) -> anyhow::Result<String> {
     use anyhow::Context;
     let boyut = std::fs::metadata(kaynak).context("Dosya okunamadı")?.len();
-    anyhow::ensure!(boyut <= 20 * 1024 * 1024, "Logo dosyası 20 MB'tan küçük olmalı");
+    anyhow::ensure!(boyut <= crate::mail::LOGO_AZAMI_BAYT, "Logo dosyası 20 MB'tan küçük olmalı");
     let veri = std::fs::read(kaynak).context("Dosya okunamadı")?;
     let (veri, tur) = crate::mail::logoyu_hazirla(&veri)?;
     let ad = if tur == "image/jpeg" { "logo.jpg" } else { "logo.png" };

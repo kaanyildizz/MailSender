@@ -165,29 +165,64 @@ pub fn resim_boyutu(v: &[u8]) -> Option<(u32, u32)> {
 const LOGO_PIKSEL_YUKSEKLIK: u32 = 192;
 const LOGO_PIKSEL_GENISLIK: u32 = 960;
 
+/// Çözülmeden reddedilen resim boyutu: küçük bir dosya devasa bir resme
+/// açılıp belleği tüketmesin (logo için fazlasıyla yeterli).
+const LOGO_AZAMI_KENAR: u32 = 12_000;
+const LOGO_AZAMI_PIKSEL: u64 = 40_000_000;
+/// Logo dosyasının en büyük boyutu (arayüzde seçerken ve servis okurken).
+pub const LOGO_AZAMI_BAYT: u64 = 20 * 1024 * 1024;
+
 /// Logo resmini maile uygun hale getirir; (veri, MIME türü) döner.
 ///
 /// Biçim uzantıdan değil içerikten anlaşılır: tarayıcıdan "farklı kaydet" ile
 /// alınan `.png` dosyaları çoğu zaman WebP'dir ve Outlook WebP göstermez
-/// ("Bağlantılı resim görüntülenemiyor"), PDF'e de gömülemez. Uygun boyuttaki
-/// PNG ve JPEG olduğu gibi kalır; diğer biçimler (WebP, GIF, BMP, ICO, TIFF)
-/// ve büyük resimler küçültülüp PNG yapılır.
+/// ("Bağlantılı resim görüntülenemiyor"), PDF'e de gömülemez. Resim her zaman
+/// baştan sona çözülür: yarıda kesilmiş veya bozuk dosya hata verir, maile
+/// bozuk resim konmaz. Uygun boyuttaki sıradan (8 bit, döndürülmemiş) PNG ve
+/// JPEG olduğu gibi kalır; diğer biçimler (WebP, GIF, BMP, ICO, TIFF), büyük
+/// resimler, 16 bit veya CMYK resimler ve EXIF'te döndürülmüş fotoğraflar
+/// (Outlook EXIF yönüne bakmaz) düzeltilip küçültülerek PNG yapılır.
 pub fn logoyu_hazirla(veri: &[u8]) -> Result<(Vec<u8>, &'static str)> {
-    let tur = if veri.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if veri.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else {
-        None
+    use image::{ExtendedColorType as Renk, ImageDecoder, ImageFormat, metadata::Orientation};
+    const OKUNAMADI: &str = "Resim okunamadı; PNG, JPG, WebP, GIF veya BMP dosyası seçin";
+    let boyut_denetimi = |w: u32, h: u32| -> Result<()> {
+        if w > LOGO_AZAMI_KENAR || h > LOGO_AZAMI_KENAR || u64::from(w) * u64::from(h) > LOGO_AZAMI_PIKSEL {
+            bail!("Resim çok büyük ({w} × {h} piksel); logo için daha küçük bir resim seçin");
+        }
+        Ok(())
     };
-    if let (Some(t), Some((w, h))) = (tur, resim_boyutu(veri))
+    // Başlıktan okunabiliyorsa çözücü kurulmadan önce.
+    if let Some((w, h)) = resim_boyutu(veri) {
+        boyut_denetimi(w, h)?;
+    }
+    let mut okuyucu = image::ImageReader::new(std::io::Cursor::new(veri)).with_guessed_format().context(OKUNAMADI)?;
+    let bicim = okuyucu.format();
+    let mut sinir = image::Limits::default();
+    sinir.max_alloc = Some(256 * 1024 * 1024);
+    okuyucu.limits(sinir);
+    let mut cozucu = okuyucu.into_decoder().context(OKUNAMADI)?;
+    let (w, h) = cozucu.dimensions();
+    boyut_denetimi(w, h)?;
+    let yon = cozucu.orientation().unwrap_or(Orientation::NoTransforms);
+    let ozgun_renk = cozucu.original_color_type();
+    let mut resim = image::DynamicImage::from_decoder(cozucu).context(OKUNAMADI)?;
+
+    let tur = match bicim {
+        Some(ImageFormat::Png) => Some("image/png"),
+        // Çözücü yarım JPEG'i hata vermeden açabilir; bitiş işareti yoksa yeniden kodlanır.
+        Some(ImageFormat::Jpeg) if veri.trim_ascii_end().ends_with(&[0xFF, 0xD9]) => Some("image/jpeg"),
+        _ => None,
+    };
+    let siradan = matches!(ozgun_renk, Renk::L8 | Renk::La8 | Renk::Rgb8 | Renk::Rgba8) && yon == Orientation::NoTransforms;
+    if let Some(t) = tur
+        && siradan
         && h <= LOGO_PIKSEL_YUKSEKLIK
         && w <= LOGO_PIKSEL_GENISLIK
         && veri.len() <= 512 * 1024
     {
         return Ok((veri.to_vec(), t));
     }
-    let resim = image::load_from_memory(veri).context("Resim okunamadı; PNG, JPG, WebP, GIF veya BMP dosyası seçin")?;
+    resim.apply_orientation(yon);
     let resim = if resim.height() > LOGO_PIKSEL_YUKSEKLIK || resim.width() > LOGO_PIKSEL_GENISLIK {
         resim.resize(LOGO_PIKSEL_GENISLIK, LOGO_PIKSEL_YUKSEKLIK, image::imageops::FilterType::Lanczos3)
     } else {
@@ -213,6 +248,10 @@ pub fn logo_yukle(kurum: &Kurum) -> Option<Logo> {
         return None;
     }
     let yol = crate::exe_dizini().ok()?.join(ad);
+    if std::fs::metadata(&yol).is_ok_and(|m| m.len() > LOGO_AZAMI_BAYT) {
+        tracing::warn!("Logo dosyası çok büyük, mail logosuz gönderilecek ({}): en fazla {} MB olabilir", yol.display(), LOGO_AZAMI_BAYT / (1024 * 1024));
+        return None;
+    }
     let veri = match std::fs::read(&yol) {
         Ok(v) => v,
         Err(e) => {
@@ -352,5 +391,62 @@ mod testler {
         assert_eq!(resim_boyutu(&v), Some((480, 192)));
         // Resim olmayan dosya reddedilir.
         assert!(logoyu_hazirla(b"merhaba").is_err());
+    }
+
+    /// EXIF yön bilgisi (APP1) eklenmiş JPEG.
+    fn exifli_jpeg(jpg: &[u8], yon: u16) -> Vec<u8> {
+        let mut tiff = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+        tiff.extend_from_slice(&yon.to_le_bytes());
+        tiff.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+        let mut v = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        v.extend_from_slice(&((tiff.len() + 2) as u16).to_be_bytes());
+        v.extend_from_slice(&tiff);
+        v.extend_from_slice(&jpg[2..]);
+        v
+    }
+
+    #[test]
+    fn logo_bozuk_dev_ve_dondurulmus() {
+        let rgb = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(300, 120, |x, y| image::Rgb([x as u8, y as u8, 90])));
+        // Başlığı sağlam ama yarıda kesilmiş PNG: maile bozuk resim konmaz.
+        let png = kodla(&rgb, image::ImageFormat::Png);
+        assert!(logoyu_hazirla(&png[..png.len() / 2]).is_err(), "kesik PNG reddedilmeli");
+        let jpg = kodla(&rgb, image::ImageFormat::Jpeg);
+        let kesik = &jpg[..jpg.len() / 3];
+        assert!(!logoyu_hazirla(kesik).is_ok_and(|(v, _)| v == kesik), "kesik JPEG olduğu gibi kullanılmamalı");
+        // Küçük dosya, devasa piksel boyutu: çözülmeden reddedilir.
+        let mut dev = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        dev.extend_from_slice(&60_000u32.to_be_bytes());
+        dev.extend_from_slice(&60_000u32.to_be_bytes());
+        dev.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+        let hata = format!("{:#}", logoyu_hazirla(&dev).unwrap_err());
+        assert!(hata.contains("piksel"), "{hata}");
+        // EXIF'te 90° döndürülmüş JPEG: Outlook EXIF'e bakmaz; resim döndürülüp kaydedilir.
+        let (v, tur) = logoyu_hazirla(&exifli_jpeg(&jpg, 6)).expect("exif");
+        assert_eq!((tur, resim_boyutu(&v)), ("image/png", Some((77, 192))), "döndürülür (120 × 300), sonra 192 piksel yüksekliğe iner");
+        // Yön bilgisi "normal" olan JPEG olduğu gibi kalır.
+        let duz = exifli_jpeg(&jpg, 1);
+        assert_eq!(logoyu_hazirla(&duz).expect("düz"), (duz.clone(), "image/jpeg"));
+        // 16 bit PNG 8 bite iner (her mail programı ve PDF göstersin).
+        let on_alti = kodla(&image::DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(40, 20, image::Rgb([40_000u16, 100, 65_535]))), image::ImageFormat::Png);
+        let (v, _) = logoyu_hazirla(&on_alti).expect("16 bit");
+        assert_eq!(image::load_from_memory(&v).expect("çözülmeli").color(), image::ColorType::Rgb8);
+        // Animasyonlu GIF: ilk kare PNG olur.
+        let mut gif = Vec::new();
+        {
+            let mut e = image::codecs::gif::GifEncoder::new(&mut gif);
+            for renk in [10u8, 200] {
+                e.encode_frame(image::Frame::new(image::RgbaImage::from_pixel(30, 20, image::Rgba([renk, 0, 0, 255])))).expect("kare");
+            }
+        }
+        let (v, tur) = logoyu_hazirla(&gif).expect("gif");
+        assert_eq!((tur, resim_boyutu(&v)), ("image/png", Some((30, 20))));
+        // Şeffaf WebP: şeffaflık korunur.
+        let seffaf = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(20, 20, image::Rgba([1, 2, 3, 0])));
+        let (v, _) = logoyu_hazirla(&kodla(&seffaf, image::ImageFormat::WebP)).expect("webp");
+        assert!(image::load_from_memory(&v).expect("çözülmeli").color().has_alpha());
+        // ICO da kabul edilir.
+        let (v, tur) = logoyu_hazirla(&kodla(&seffaf, image::ImageFormat::Ico)).expect("ico");
+        assert!(tur == "image/png" && v.starts_with(b"\x89PNG"));
     }
 }
