@@ -26,6 +26,9 @@ const SAYIM_BEKLEME: std::time::Duration = std::time::Duration::from_millis(700)
 /// Sayım sorgusu bu sürede bitmezse beklemek bırakılır.
 const SAYIM_SURE_SINIRI: std::time::Duration = std::time::Duration::from_secs(90);
 
+/// Mail listesinde kaynak adının yanına sığan en uzun gönderim özeti (karakter).
+const LISTE_ROZET_AZAMI: usize = 20;
+
 /// "Mail ne zaman gitsin?" sorusunun cevabı (anlık ve zamanlanmış gönderimin birleşimi).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GonderimZamani {
@@ -945,14 +948,20 @@ impl Uygulama {
                 KaynakTuru::Tablo => k.tablo.clone(),
                 KaynakTuru::Sorgu => "SQL sorgusu".to_string(),
             };
-            let rozet = if k.aktif { bilesen::rozet(Tur::Bilgi, gonderim_kisa(k)) } else { bilesen::rozet(Tur::Notr, "Pasif") };
+            let rozet_metni = if k.aktif { gonderim_kisa(k) } else { "Pasif".to_string() };
+            // Uzun gönderim özeti ("Yeni kayıt gelince + Hafta içi her gün 08:00") dar
+            // listede kaynak adının üstüne taşar: kendi satırına alınır.
+            let uzun = rozet_metni.chars().count() > LISTE_ROZET_AZAMI;
+            let rozet = bilesen::rozet(if k.aktif { Tur::Bilgi } else { Tur::Notr }, rozet_metni);
+            let kaynak = text(kaynak).size(12).color(tema::SOLUK).width(Fill);
+            let alt: Oge<'_, Mesaj> = if uzun { column![kaynak, rozet].spacing(6).into() } else { row![kaynak, rozet].spacing(8).align_y(Center).into() };
             liste = liste.push(
                 button(
                     column![
                         row![bilesen::nokta(renk), text(&k.ad).size(14).font(KALIN).color(tema::METIN).width(Fill)]
                             .spacing(8)
                             .align_y(Center),
-                        row![text(kaynak).size(12).color(tema::SOLUK).width(Fill), rozet].spacing(8).align_y(Center),
+                        alt,
                     ]
                     .spacing(6),
                 )
