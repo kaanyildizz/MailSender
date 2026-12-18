@@ -376,7 +376,7 @@ async fn kontrol_et(c: &Client, kayit: &mut Kayit, k: &Kural, simdi: time::Offse
             anyhow::bail!("Gönderim saati geçersiz: '{}' (SS:DD olmalı, ör. 08:30)", k.rapor_saati);
         }
     }
-    let taban_yenile = zamanla(kayit, k, simdi)?;
+    let taban_yenile = tanimi_isle(kayit, k, simdi)?;
     let plan = vt::planla(c, k).await?;
     if k.anlik_gonder {
         let anahtarlar = vt::eslesen_anahtarlar(c, &plan, &k.anahtar_kolon).await?;
@@ -396,6 +396,18 @@ async fn kontrol_et(c: &Client, kayit: &mut Kayit, k: &Kural, simdi: time::Offse
         kayit.anlik_sil(&k.id)?;
     }
     Ok(usize::try_from(vt::sayi(c, &plan).await?).unwrap_or(0))
+}
+
+/// Tanım değişikliğini ve zamanlamayı işler (bkz. [`zamanla`]). Tanım değiştiyse
+/// veya eski sürümden geçildiyse kayıtlı anahtar listesi hemen silinir: aynı turda
+/// veritabanı okunamazsa sonraki tur eski tanımın listesiyle karşılaştırıp yeni
+/// koşulun bütün kayıtlarını "koşula yeni girdi" sayar ve fazladan mail gönderirdi.
+fn tanimi_isle(kayit: &Kayit, k: &Kural, simdi: time::OffsetDateTime) -> Result<bool> {
+    let taban_yenile = zamanla(kayit, k, simdi)?;
+    if taban_yenile {
+        kayit.anlik_sil(&k.id)?;
+    }
+    Ok(taban_yenile)
 }
 
 /// Logda listelenen kayıt anahtarı sayısı (fazlası "… ve N kayıt daha").
@@ -896,6 +908,38 @@ mod testler {
         assert_eq!(eski.baslangic_imzasi("r").unwrap(), Some(k.tanim_imzasi()));
         zamanla(&eski, &k, an(datetime!(2026-12-11 15:51))).unwrap();
         assert_eq!(eski.durumlar().len(), 2, "geçişten sonra değişiklik yoksa gönderim yok");
+    }
+
+    /// Tanım değiştiği (veya sürüm geçişi yapıldığı) turda veritabanı okunamazsa
+    /// sonraki turda eski anahtar listesiyle karşılaştırma yapılmamalı: yoksa
+    /// yeni koşulun bütün kayıtları "yeni girdi" sayılır ve fazladan mail gider.
+    #[test]
+    fn tanim_degisince_anahtar_tabani_sifirlanir() {
+        use time::macros::datetime;
+        let an = |t: time::PrimitiveDateTime| t.assume_offset(time::macros::offset!(+3));
+        let anahtarlar = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let mut k = Kural { id: "r".into(), ad: "R".into(), aktif: true, tablo: "t".into(), anahtar_kolon: "id".into(), sabit_alicilar: "a@b.c".into(), ..Kural::default() };
+        let mut kayit = Kayit::bellekte();
+        assert!(tanimi_isle(&kayit, &k, an(datetime!(2026-12-11 10:00))).unwrap());
+        assert_eq!(kayit.anahtarlari_guncelle("r", &anahtarlar(&["1", "2"]), true).unwrap(), None);
+        assert_eq!(kayit.anahtarlari_guncelle("r", &anahtarlar(&["1", "2"]), false).unwrap(), Some(vec![]));
+        // Koşul değişti; bu turda veritabanı okunamadı (anahtarlar güncellenemedi).
+        k.kosullar.push(yapilandirma::Kosul { kolon: "durum".into(), islem: yapilandirma::Islem::Esit, deger: "ONAY".into(), birim: None });
+        assert!(tanimi_isle(&kayit, &k, an(datetime!(2026-12-11 10:05))).unwrap());
+        // Sonraki tur: tanım aynı, veritabanı okundu. Yeni koşulun kayıtları "yeni" sayılmamalı.
+        assert!(!tanimi_isle(&kayit, &k, an(datetime!(2026-12-11 10:06))).unwrap());
+        assert_eq!(kayit.anahtarlari_guncelle("r", &anahtarlar(&["7", "8", "9"]), false).unwrap(), None, "fazladan mail gitmemeli");
+        // Bundan sonra gerçekten yeni giren kayıt tanınır.
+        assert_eq!(kayit.anahtarlari_guncelle("r", &anahtarlar(&["7", "8", "9", "10"]), false).unwrap(), Some(anahtarlar(&["10"])));
+
+        // Sürüm geçişi de aynı: eski imza sessizce benimsenir, taban da sıfırlanır.
+        let mut eski = Kayit::bellekte();
+        eski.imza_yaz("r", "tablo\u{1f}public\u{1f}t\u{1e}YeniKayitlar\u{1f}id\u{1e}").unwrap();
+        assert_eq!(eski.anahtarlari_guncelle("r", &anahtarlar(&["1"]), true).unwrap(), None);
+        assert!(tanimi_isle(&eski, &k, an(datetime!(2026-12-11 15:50))).unwrap());
+        assert!(!tanimi_isle(&eski, &k, an(datetime!(2026-12-11 15:51))).unwrap());
+        assert_eq!(eski.anahtarlari_guncelle("r", &anahtarlar(&["1", "2", "3"]), false).unwrap(), None, "geçişte mail gitmemeli");
+        assert!(eski.durumlar().iter().all(|(a, _)| !a.starts_with("degisiklik:") && !a.starts_with("anlik:")));
     }
 
     #[test]
