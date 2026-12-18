@@ -34,10 +34,10 @@ Mailin içindeki tabloda en fazla **Mailde gösterilecek kayıt sayısı** kadar
 
 Mail resmi yazışmaya uygun sade bir görünümdedir: üst bilgi (logo, bakanlık, müdürlük, kurum, uygulama adı) siyah yazıyla, tablo başlığı ve alt bilgi koyu lacivert, gerisi beyazdır. Yazı tipi Arial'dır; tablo mailin genişliğine yayılır, telefonda kendi içinde yana kayar. Ondalıklı sayılar Türkçe biçimde (`2.300,25`) yazılır. Gmail'in büyük mailleri kısaltmaması için mail gövdesi 80 KB ile sınırlıdır; çok kolonlu tablolarda bu yüzden daha az kayıt gösterilebilir.
 
-Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Her mailde iki gönderim ayrı ayrı açılabilir:
+Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir (daha önceki maillerde yer almış olsalar da). Her mail için "Mail ne zaman gitsin?" sorusuna biri veya ikisi birden seçilir:
 
-- **Anlık**: servis veritabanını sürekli dinler; koşula yeni bir kayıt girdiği anda mail gider.
-- **Zamanlanmış**: seçilen gün ve saatte (ör. her gün 08:00) mail gider.
+- **Yeni kayıt gelince**: servis veritabanını sürekli dinler; koşula yeni bir kayıt girdiği anda mail gider.
+- **Belirli gün ve saatte**: seçilen gün ve saatte (ör. her gün 08:00) mail gider.
 
 Ayrıca mail aktif edildiğinde veya veri kaynağı, koşullar, gönderim ayarları ya da alıcılar değişip kaydedildiğinde hemen bir kez gider. Konu, mesaj ve kolon değişiklikleri hemen gönderim yapmaz; sonraki mailde kullanılır.
 

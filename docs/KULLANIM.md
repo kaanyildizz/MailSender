@@ -29,7 +29,9 @@ Kaydedilmiş bir mail sonradan açıldığında tüm bölümler tek sayfada, yuk
      Kolonlara kısa ve tekil adlar verin (`AS il`); koşullar ve mail bu adlarla çalışır.
 3. **Koşullar**: maile hangi kayıtların gireceğini belirler. Her satır **kolon · işlem · değer**dir, ör. `yr_onay_trh` · bu tarihten sonra · `01.01.2025` → onay tarihi 1 Ocak 2025'ten sonra olan kayıtlar. Koşulların **hepsi** sağlanmalıdır (VE). Koşul eklemezseniz kaynaktaki tüm kayıtlar maile girer. Daha karmaşık mantık gerekiyorsa SQL sorgusunun `WHERE` kısmına yazın.
    - **İşlemler kolonun türüne göre listelenir.** Tarih kolonlarında *bu tarihten sonra*, *bu tarih veya sonrası*, *bu tarihten önce*, *bu tarih veya öncesi*, *bu tarihte*, *bu tarih dışında*, *kalan süre*; sayı kolonlarında *eşittir, büyüktür, küçüktür…*; metin kolonlarında *eşittir, içerir, ile başlar…*; hepsinde *boş* ve *dolu*.
-   - **Tarihler `GG.AA.YYYY` biçiminde yazılır** (ör. `01.01.2025`). Geçersiz bir tarih (ör. `31.02.2025`) kutunun altında kırmızıyla belirtilir ve düzeltilene kadar ilerlenemez. Sayılar binlik ayraç olmadan yazılır (`1500`, ondalık için `12.5`).
+   - **Tarihler `GG.AA.YYYY` biçiminde yazılır** (ör. `01.01.2025`); saatli kolonlarda isterseniz saat de eklenir (`01.01.2025 14:30`). Geçersiz bir tarih (ör. `31.02.2025`) kutunun altında kırmızıyla belirtilir ve düzeltilene kadar ilerlenemez. Sayılar binlik ayraç olmadan yazılır (`1500`, ondalık için `12.5`).
+   - Kolon veri kaynağından kaldırılmış veya adı değişmişse koşulun altında "kolonu veri kaynağında yok" yazar; kayıtları ayırt eden kolon ve mailde gösterilecek kolonlar için de aynı denetim yapılır.
+   - Önceki sürümden kalan bir ayarda tarih noktalı biçimde kayıtlıysa (ör. `01.01.2025`) kutunun altında "Tarihi kutuya yeniden yazın" uyarısı çıkar: veritabanı ayarına göre gün ile ay yer değiştirebilir. Program değeri kendiliğinden değiştirmez; siz yeniden yazıp kaydettiğinizde koşul değişmiş sayılır ve mail bir kez gönderilir.
    - **Kalan süre**: bir tarih kolonu seçip işlem olarak "kalan süre: önümüzdeki"yi seçin, sayıyı ve birimi (gün, hafta, ay, yıl) girin. Tarihi **bugün ile bugünden itibaren N birim sonrası arasında** olan kayıtlar seçilir; tarihi geçmiş ve boş olanlar dahil edilmez. Süre her gün yeniden hesaplanır. Örnek: `yr_bitis_trh` · kalan süre: önümüzdeki · `1` `ay` → bitiş tarihine 1 aydan az kalan ruhsatlar. Yalnızca tarih (date, timestamp) kolonlarında kullanılabilir.
    - Kalan süre ve sabit koşullar birlikte kullanılabilir, ör. `yr_veren_kurum_adi` eşittir `Çankaya Belediyesi` **ve** `yr_bitis_trh` kalan süre `30 gün`.
    - Koşulların altında **Maile girecek kayıtlar** başlığıyla koşulların düz Türkçe hali (ör. "yr_bitis_trh: bugün ile 30 gün sonrası arasında") ve **koşula şu an kaç kaydın uyduğu** yazar. Sayı, koşulu değiştirdikçe kendiliğinden güncellenir (yalnızca sayma sorgusu çalışır). Hiç kayıt uymuyorsa hangi koşulun kayıtları elediği de gösterilir.
@@ -63,20 +65,20 @@ Kaydedilmiş bir mail sonradan açıldığında tüm bölümler tek sayfada, yuk
 7. **Dene**:
    - **Eşleşen kayıtları say**: koşulu şu an kaç kaydın sağladığını yeniden sayar (sayı Koşullar bölümünde de kendiliğinden görünür). Hiç kayıt uymuyorsa kaynaktaki toplam kayıt sayısını ve her koşulun tek başına kaç kayda uyduğunu da gösterir; 0 çıkan koşul, kayıtları eleyen koşuldur. Metin karşılaştırmalarında büyük/küçük harf ve Türkçe karakter farkı önemlidir (`Çankaya Belediyesi` ile `ÇANKAYA BELEDİYESİ` aynı değildir); emin değilseniz **içerir** kullanın.
    - **Örnek mail gönder**: maili, koşula şu an uyan gerçek kayıtlarla doldurup yalnızca E-posta sayfasındaki test adresine gönderir; kayıttaki alıcılara ve CC'ye gitmez, Loglar'a yazılmaz. Konu `[Örnek]` ile başlar ve koşula uyan tüm kayıtlar, eklerle birlikte, gerçek maildeki gibi gönderilir. Koşula uyan kayıt yoksa mail `[kolon_adi]` değerleriyle gider ve konuda bu belirtilir. Kaydetmeniz gerekmez.
-8. **Kaydet**'e basın.
+8. **Kaydet**'e basın. Aktif bir mailde eksik veya hatalı bir alan varsa (geçersiz tarih, alıcı yok, kaynakta olmayan kolon…) kaydedilmez ve hangi mailde neyin eksik olduğu bildirilir: eksiği tamamlayın veya maili pasif yapın. Pasif mailler eksikleriyle kaydedilebilir.
 
 ### Gönderim davranışı
 
 - Her mail, gönderildiği anda koşula uyan **tüm** kayıtları içerir. Bir kayıt daha önceki maillerde yer almış olsa da koşula uyduğu sürece her mailde yer alır. Kayıtlar gönderimden hemen önce veritabanından okunur.
 - Mail üç durumda gider:
-  1. **Anlık** (açıksa): koşula yeni bir kayıt girdiğinde. Servis her kontrolde koşula uyan kayıtların anahtarlarını önceki kontrolle karşılaştırır; yeni anahtar varsa mail gider. Koşuldan çıkıp sonra yeniden giren kayıt da yeni sayılır. Servis yeniden başlatılınca liste korunur, mail gitmez.
+  1. **Yeni kayıt gelince** (açıksa): koşula yeni bir kayıt girdiğinde. Servis her kontrolde koşula uyan kayıtların anahtarlarını önceki kontrolle karşılaştırır; yeni anahtar varsa mail gider. Koşuldan çıkıp sonra yeniden giren kayıt da yeni sayılır. Servis yeniden başlatılınca liste korunur, mail gitmez.
   2. **Zamanlanmış** (açıksa): seçilen gün ve saatte. Servis o saatte kapalıysa açıldığında (en geç 12 saat içinde) gönderilir; aynı saat için iki kez gönderilmez.
-  3. **Tanım değişince, hemen**: mail **aktif edildiğinde** veya **veri kaynağı, koşullar, gönderim ayarları (anlık, anahtar kolon, zamanlanmış, gün, saat, "kayıt yoksa da gönder") ya da alıcılar** değişip kaydedildiğinde. Servis değişikliği **Kaydet**'ten birkaç saniye sonra algılar, maili gönderir ve sonra anlık/zamanlanmış gönderime devam eder. Bu sırada anlık gönderimin kayıt listesi de yenilenir; aynı değişiklik için ikinci mail gitmez.
+  3. **Tanım değişince, hemen**: mail **aktif edildiğinde** veya **veri kaynağı, koşullar, gönderim ayarları ("Mail ne zaman gitsin?" seçimi, kayıtları ayırt eden kolon, gün, saat, "kayıt yoksa da gönder") ya da alıcılar** değişip kaydedildiğinde. Servis değişikliği **Kaydet**'ten birkaç saniye sonra algılar, maili gönderir ve sonra seçili gönderim ayarına göre devam eder. Bu sırada "yeni kayıt gelince" gönderiminin kayıt listesi de yenilenir; aynı değişiklik için ikinci mail gitmez (o sırada veritabanına ulaşılamasa da).
 - **Konu, mesaj, mail adı ve maildeki kolonlar** değişince hemen mail gitmez; değişiklik bir sonraki mailde kullanılır. Değişikliği hemen görmek için **Örnek mail gönder**'i kullanın.
 - Kaç kaydın gideceği Koşullar bölümünün altında ve Gönderim özetinde yazar; hemen gönderilecekse Gönderim bölümünde sarı uyarı görünür.
 - Aynı anda birden çok gönderim sıradaysa (ör. değişiklik ve zamanlanmış saat) tek mail gider.
 - Servisi durdurup başlatmak mail göndermez. Pasife alınıp yeniden aktif edilen mail hemen gönderilir.
-- Önceki sürümlerden güncellenen mailler bu yapıya kendiliğinden geçer ve güncelleme sırasında mail gönderilmez; önceki sürümden sırada kalan kayıtlar iptal edilir. "Yeni kayıtlar geldikçe" türündeki mailler **anlık**, "Zamanlanmış rapor" türündekiler **zamanlanmış** olur. Güncellemeden sonra Mailler sayfasında her mailin Gönderim bölümünü ("Mail ne zaman gitsin?", gün, saat) kontrol edin.
+- Önceki sürümlerden güncellenen mailler bu yapıya kendiliğinden geçer ve güncelleme sırasında mail gönderilmez; önceki sürümden sırada kalan kayıtlar iptal edilir. "Yeni kayıtlar geldikçe" türündeki mailler **Yeni kayıt gelince**, "Zamanlanmış rapor" türündekiler **Belirli gün ve saatte** olur. Güncellemeden sonra Mailler sayfasında her mailin Gönderim bölümünü ("Mail ne zaman gitsin?", gün, saat) kontrol edin.
 - Koşulu aynı anda en fazla **100.000** kayıt sağlayabilir. Daha fazlası varsa mail hazırlanmaz; Mailler sayfasında ve log'da hata görünür. Koşulu daraltın.
 - Servis bir maili hazırlayamıyorsa (tablo silinmiş, yetki kaldırılmış, kolon adı değişmiş) Mailler sayfasında o mailin üstünde kırmızı bir şeritte nedeni yazar.
 
@@ -103,11 +105,11 @@ Koşula uyan kayıtlar her zaman **tek bir mailde** gider; kayıt başına ayrı
 
 ## 3. Takip ve sorun giderme
 
-Takibin asıl kaynağı **log dosyasıdır**. Ayar penceresindeki **Loglar** sayfası yalnızca anlık, basit bir özet gösterir.
+Takibin asıl kaynağı **log dosyasıdır**. Ayar penceresindeki **Loglar** sayfası yalnızca o anki durumun basit bir özetini gösterir.
 
 **Loglar sayfası** (birkaç saniyede bir kendiliğinden yenilenir):
 
-- **Mail durumu**: her mail için servisin son kontrol zamanı, o an koşula uyan kayıt sayısı ve gönderim ayarı (anlık / zamanlanmış). Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa anlık gönderimde mail yalnızca koşula yeni kayıt girince, zamanlanmışta seçilen gün ve saatte gider; ikisi de kapalıysa yalnızca tanım değişince gider.
+- **Mail durumu**: her mail için servisin son kontrol zamanı, o an koşula uyan kayıt sayısı ve gönderim ayarı (yeni kayıt gelince / gün ve saat). Mail gitmiyorsa önce buraya bakın: koşula uyan 0 kayıt varsa sorun koşuldadır (Mailler sayfasında **Eşleşen kayıtları say**); kayıt varsa "yeni kayıt gelince" gönderiminde mail yalnızca koşula yeni kayıt girince, gün ve saatli gönderimde seçilen gün ve saatte gider; ikisi de kapalıysa yalnızca tanım değişince gider.
 - Bir mailin gönderilemeyen gönderimleri varsa aynı bölümde kırmızı şeritte sayısı, **Neden** ve **Ne yapmalı** yazar. **Tekrar gönder** maili yeniden sıraya alır; servis bir sonraki kontrolde koşula o an uyan tüm kayıtlarla gönderir.
 - **Son loglar**: log dosyasının son 5 satırı. **Log dosyasını aç** bugünün log dosyasını Not Defteri'nde, **Log klasörü** `logs` klasörünü açar.
 
@@ -119,14 +121,14 @@ Takibin asıl kaynağı **log dosyasıdır**. Ayar penceresindeki **Loglar** say
 | Ayarları kaydedince | Hangi mailde neyin değiştiği (koşullar için önceki hali), mailin hemen gönderilip gönderilmeyeceği ve güncel tanımı. Değişiklik yoksa "değişiklik yok". |
 | Mail aktif edilince veya tanımı değişince | Hemen gönderileceği, gönderim ayarı ve sonraki zamanlanmış gönderim zamanı. |
 | Zamanlanmış saat gelince | Gönderimin kuyruğa alındığı. |
-| Koşula yeni kayıt girince (anlık) | Yeni giren kayıtların anahtarları (ilk 20) ve hemen gönderileceği. |
+| Koşula yeni kayıt girince | Yeni giren kayıtların anahtarları (ilk 20) ve hemen gönderileceği. |
 | Koşula uyan kayıt sayısı değişince | Yeni ve önceki sayı (0 ise kaynak ve koşullar). |
-| Mail gönderilince | Neden gönderildiği (anlık / zamanlanmış / tanım değişikliği), kayıt sayısı, alıcılar, konu, ek dosyalar ve boyutları. |
+| Mail gönderilince | Neden gönderildiği (yeni kayıt bildirimi / zamanlanmış gönderim / tanım değişikliği), kayıt sayısı, alıcılar, konu, ek dosyalar ve boyutları. |
 | Kayıt yokken | "koşula uyan kayıt yok, mail gönderilmedi" ("Koşula uyan kayıt yoksa da gönder" kapalıysa). |
 | Gönderilemeyince | Hata, ne zaman tekrar deneneceği veya deneme hakkının bittiği. |
 | Her 10 dakikada | Her aktif mail için "izleniyor" satırı: kontrol sayısı, koşula şu an uyan kayıt sayısı, gönderim ayarı, sonraki zamanlanmış gönderim. |
 
-Log dosyasında şifre, kayıtların değerleri ve mail metni yer almaz; yalnızca mail konusu, alıcılar, kayıt sayıları ve anlık gönderimde koşula yeni giren kayıtların anahtarları (ör. `objectid`, en fazla 20) yazılır.
+Log dosyasında şifre, kayıtların değerleri ve mail metni yer almaz; yalnızca mail konusu, alıcılar, kayıt sayıları ve "yeni kayıt gelince" gönderiminde koşula yeni giren kayıtların anahtarları (ör. `objectid`, en fazla 20) yazılır.
 - SMTP sunucusuna ulaşılamazsa mail 1, 2, 4… dakika sonra (en fazla 1 saat arayla) tekrar denenir. **En fazla deneme** sayısına ulaşınca *Gönderilemedi* olur.
 - Servis bir mailin gönderimi sırasında kapanırsa o gönderim *Gönderilemedi* olur ve kendiliğinden tekrar gönderilmez; böylece aynı mail iki kez gitmez. Mail ulaşmadıysa Loglar sayfasından tekrar gönderin.
 - Ayar penceresindeki hatalar ekranda gösterilir; servisin hataları log dosyasındadır.

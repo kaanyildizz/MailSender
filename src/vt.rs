@@ -470,7 +470,7 @@ fn satira(plan: &Plan, r: &Row) -> Satir {
 /// Koşulu sağlayan tüm kayıtlar (en fazla AZAMI_SATIR).
 pub async fn eslesenler(c: &Client, plan: &Plan) -> Result<Vec<Satir>> {
     let sql = format!("SELECT {} {} LIMIT {}", plan.secim, plan.from_where, AZAMI_SATIR + 1);
-    let satirlar = oku(c, &sql, &plan.parametreler).await.context("Kural sorgusu çalışmadı")?;
+    let satirlar = oku(c, &sql, &plan.parametreler).await.context("Kayıtlar okunamadı")?;
     if satirlar.len() > AZAMI_SATIR {
         bail!("Koşulu sağlayan kayıt sayısı {AZAMI_SATIR}'i aşıyor; koşulları daraltın");
     }

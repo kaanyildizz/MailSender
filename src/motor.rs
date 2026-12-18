@@ -75,6 +75,22 @@ struct Durum {
     nabiz: HashMap<String, (Instant, usize)>,
 }
 
+/// Gönderim ayarının loglarda ve Loglar sayfasında görünen özeti, arayüzdeki
+/// adlarla: "yeni kayıt gelince + her gün 08:30".
+pub fn gonderim_metni(k: &Kural) -> String {
+    let mut v = Vec::new();
+    if k.anlik_gonder {
+        v.push("yeni kayıt gelince".to_string());
+    }
+    if k.zamanli_gonder {
+        v.push(k.zamanlama_ozeti());
+    }
+    if v.is_empty() {
+        return "yalnızca tanım değişince".into();
+    }
+    v.join(" + ")
+}
+
 /// Mail tanımının loga yazılan özeti (şifre veya kayıt değeri içermez).
 fn kural_ozeti(k: &Kural) -> String {
     let kime = adresleri_bol(&k.sabit_alicilar).len();
@@ -82,7 +98,7 @@ fn kural_ozeti(k: &Kural) -> String {
     format!(
         "{}; gönderim: {}; kayıt yoksa: {}; alıcı: {kime} Kime, {cc} CC",
         k.secim_ozeti().trim_end_matches('.'),
-        k.gonderim_ozeti(),
+        gonderim_metni(k),
         if k.bos_rapor_gonder { "yine de gönderilir" } else { "gönderilmez" }
     )
 }
@@ -332,7 +348,7 @@ async fn tara(d: &mut Durum) -> Result<()> {
                         "Mail '{}' izleniyor: son {dk} dk'da {} kontrol, koşula şu an uyan {n} kayıt; gönderim: {}; sonraki zamanlanmış gönderim: {}.",
                         k.ad,
                         nb.1,
-                        k.gonderim_ozeti(),
+                        gonderim_metni(k),
                         sonraki_metni(k, simdi)
                     );
                     *nb = (Instant::now(), 0);
@@ -503,7 +519,7 @@ fn zamanla(kayit: &Kayit, k: &Kural, simdi: time::OffsetDateTime) -> Result<bool
             tracing::info!(
                 "Mail '{}' yeni gönderim yapısına geçirildi; geçişte mail gönderilmedi.{iptal} Bundan sonra her gönderimde koşula o an uyan tüm kayıtlar gider. Gönderim: {}; sonraki zamanlanmış gönderim: {}.",
                 k.ad,
-                k.gonderim_ozeti(),
+                gonderim_metni(k),
                 sonraki_metni(k, simdi)
             );
             Ok(true)
@@ -519,7 +535,7 @@ fn zamanla(kayit: &Kayit, k: &Kural, simdi: time::OffsetDateTime) -> Result<bool
                 "Mail '{}' {}; koşula şu an uyan tüm kayıtlar hemen gönderilecek. Gönderim: {}; sonraki zamanlanmış gönderim: {}.",
                 k.ad,
                 if onceki.is_none() { "aktif edildi" } else { "tanımı değişti" },
-                k.gonderim_ozeti(),
+                gonderim_metni(k),
                 sonraki_metni(k, simdi)
             );
             Ok(true)
@@ -671,7 +687,7 @@ async fn kuyrugu_gonder(d: &mut Durum, dur: &watch::Receiver<bool>) -> Result<()
         return Ok(());
     }
     if d.gonderici.is_none() {
-        tracing::warn!("{} kuralın bekleyen maili var ama SMTP ayarı kullanılamıyor", kurallar.len());
+        tracing::warn!("{} mailin bekleyen gönderimi var ama SMTP ayarı kullanılamıyor", kurallar.len());
         return Ok(());
     }
     let azami = d.yap.servis.tur_basina_azami_mail.max(1);
@@ -714,7 +730,7 @@ async fn kuyrugu_gonder(d: &mut Durum, dur: &watch::Receiver<bool>) -> Result<()
         let neden = if son.satir_anahtari.starts_with("degisiklik:") {
             "tanım değişikliği"
         } else if son.satir_anahtari.starts_with("anlik:") {
-            "anlık gönderim"
+            "yeni kayıt bildirimi"
         } else {
             "zamanlanmış gönderim"
         };

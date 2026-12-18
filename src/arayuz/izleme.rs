@@ -350,7 +350,7 @@ impl Uygulama {
                 aktif
             )),
             bilesen::aciklama("Koşula uyan kayıtlar her mail tanımı için tek bir mailde tablo olarak gider; kayıtların tamamı Excel ve PDF olarak eklenir."),
-            bilesen::aciklama("Her mail, gönderildiği anda koşula uyan kayıtların tamamını içerir. Anlık gönderimde mail, koşula yeni bir kayıt girince; zamanlanmış gönderimde seçilen gün ve saatte gider."),
+            bilesen::aciklama("Her mail, gönderildiği anda koşula uyan kayıtların tamamını içerir. Mail, gönderim ayarına göre koşula yeni bir kayıt girince, seçilen gün ve saatte veya ikisinde de gider."),
             bilesen::aciklama("Veritabanına yalnızca okuma yapılır. Gönderim kayıtları programın kendi klasöründe tutulur (veri\\mailsender.db)."),
             bilesen::aciklama("Gönderilemeyen maillerin nedeni ve ne yapılması gerektiği Loglar sayfasında yazar."),
         ]
@@ -424,7 +424,7 @@ impl Uygulama {
                 (Tur::Hata, "Hazırlanamıyor".into(), Some(format!("Neden: {h}\nNe yapmalı: Mailler sayfasında bu maili açıp kırmızı şeritteki sorunu giderin; Veritabanı sayfasında bağlantıyı test edin.")))
             } else if let Some(&(zaman, n)) = izleme {
                 let metin = format!("Son kontrol {} · koşula uyan {n} kayıt", zaman_metni(zaman));
-                let zamanlama = format!("Gönderim: {}.", k.gonderim_ozeti());
+                let zamanlama = format!("Gönderim: {}.", crate::motor::gonderim_metni(k));
                 if n == 0 && !k.bos_rapor_gonder {
                     (Tur::Uyari, metin, Some(format!("{zamanlama} Koşula uyan kayıt olmadığı için şu an mail gönderilmez. {}\nNe yapmalı: Mailler sayfasında bu maili açıp \"Eşleşen kayıtları say\"a basın; hangi koşulun kayıtları elediği orada görünür.", k.secim_ozeti())))
                 } else {
