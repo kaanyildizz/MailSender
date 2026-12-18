@@ -297,7 +297,27 @@ impl Uygulama {
         }
     }
 
+    /// Kaydetmeyi engelleyen durum (yoksa None): aktif bir mailde, kayıtlı
+    /// halinde olmayan bir eksik. Servis böyle bir maili hazırlayamaz. Eski
+    /// ayardan gelen (kayıtlı halinde de bulunan) eksikler engellemez; yoksa
+    /// kullanıcı başka bir ayarı kaydetmek için o maili değiştirmek zorunda kalırdı.
+    fn kayit_engeli(&self) -> Option<String> {
+        for k in self.yap.kurallar.iter().filter(|k| k.aktif) {
+            let eski = self.kayitli.kurallar.iter().find(|x| x.id == k.id && x.aktif).map(|x| self.tum_sorunlar(x)).unwrap_or_default();
+            let yeni: Vec<String> = self.tum_sorunlar(k).into_iter().filter(|s| !eski.contains(s)).collect();
+            if !yeni.is_empty() {
+                return Some(format!("Kaydedilmedi. \"{}\" maili aktif ama eksiği var: {}. Eksiği tamamlayın veya maili pasif yapın.", k.ad, yeni.join(" · ")));
+            }
+        }
+        None
+    }
+
     fn kaydet(&mut self) -> bool {
+        if let Some(e) = self.kayit_engeli() {
+            self.onay = None;
+            self.bildir(Tur::Uyari, e);
+            return false;
+        }
         let tamam = self.kaydet_sessiz();
         if tamam {
             self.bildir(Tur::Basari, "Kaydedildi. Servis değişiklikleri birkaç saniye içinde uygular.");
