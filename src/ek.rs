@@ -140,7 +140,7 @@ pub fn sayi_tr(v: &str) -> String {
 fn binlik_metin(rakamlar: &str) -> String {
     let mut o = String::new();
     for (i, c) in rakamlar.chars().enumerate() {
-        if i > 0 && (rakamlar.len() - i) % 3 == 0 {
+        if i > 0 && (rakamlar.len() - i).is_multiple_of(3) {
             o.push('.');
         }
         o.push(c);

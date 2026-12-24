@@ -80,7 +80,6 @@ pub struct Kayit {
 #[derive(Debug, Clone)]
 pub struct Bekleyen {
     pub id: i64,
-    pub kural_id: String,
     pub satir_anahtari: String,
     pub deneme: u32,
 }
@@ -247,13 +246,13 @@ impl Kayit {
     /// Bir kuralın gönderilmesi gelmiş kayıtları.
     pub fn siradakiler(&self, kural_id: &str, limit: u32) -> Result<Vec<Bekleyen>> {
         let mut s = self.c.prepare(
-            "SELECT id, kural_id, satir_anahtari, deneme FROM gonderim
+            "SELECT id, satir_anahtari, deneme FROM gonderim
               WHERE durum = 'GONDERILECEK' AND sonraki_deneme <= ?1 AND kural_id = ?2
               ORDER BY sonraki_deneme, id LIMIT ?3",
         )?;
         let v = s
             .query_map(params![simdi(), kural_id, limit], |r| {
-                Ok(Bekleyen { id: r.get(0)?, kural_id: r.get(1)?, satir_anahtari: r.get(2)?, deneme: r.get(3)? })
+                Ok(Bekleyen { id: r.get(0)?, satir_anahtari: r.get(1)?, deneme: r.get(2)? })
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(v)

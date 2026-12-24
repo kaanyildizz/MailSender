@@ -194,7 +194,7 @@ pub enum Mesaj {
     Tik,
     BildirimKapat,
     OnayKapat,
-    KapatmaIstegi(window::Id),
+    KapatmaIstegi,
     Cik,
     KaydetVeCik,
     Kural(KuralMesaji),
@@ -404,16 +404,16 @@ impl Uygulama {
                 if self.bildirim.as_ref().is_some_and(|b| b.zaman.elapsed() > Duration::from_secs(5)) {
                     self.bildirim = None;
                 }
-                if self.tik % 5 == 0 && self.servis_islemde.is_none() {
+                if self.tik.is_multiple_of(5) && self.servis_islemde.is_none() {
                     self.durumlari_yenile();
                 }
-                if self.tik % 3 == 0 && self.sayfa == Sayfa::Gecmis {
+                if self.tik.is_multiple_of(3) && self.sayfa == Sayfa::Gecmis {
                     self.loglari_yenile();
                 }
             }
             Mesaj::BildirimKapat => self.bildirim = None,
             Mesaj::OnayKapat => self.onay = None,
-            Mesaj::KapatmaIstegi(_) => {
+            Mesaj::KapatmaIstegi => {
                 if !self.degisti() {
                     return iced::exit();
                 }
@@ -552,7 +552,7 @@ impl Uygulama {
     fn abonelik(&self) -> Subscription<Mesaj> {
         Subscription::batch([
             iced::time::every(Duration::from_secs(1)).map(|_| Mesaj::Tik),
-            window::close_requests().map(Mesaj::KapatmaIstegi),
+            window::close_requests().map(|_| Mesaj::KapatmaIstegi),
         ])
     }
 

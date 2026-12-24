@@ -51,10 +51,3 @@ boyutlar = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 img.resize((256, 256), Image.LANCZOS).save("mailsender.ico", sizes=[(s, s) for s in boyutlar])
 img.resize((256, 256), Image.LANCZOS).save("mailsender.png")
 img.resize((64, 64), Image.LANCZOS).save("logo64.png")
-# Önizleme şeridi
-on = Image.new("RGBA", (16 + 24 + 32 + 48 + 64 + 128 + 256 + 8 * 10, 276), (240, 242, 245, 255))
-x = 10
-for s in [16, 24, 32, 48, 64, 128, 256]:
-    on.alpha_composite(img.resize((s, s), Image.LANCZOS), (x, 10 + 256 - s))
-    x += s + 10
-on.save("onizleme.png")

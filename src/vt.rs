@@ -543,7 +543,7 @@ mod ipucu_testleri {
         let v = Veritabani {
             sunucu: sunucu.into(),
             port,
-            veritabani: "testkadikoy".into(),
+            veritabani: "deneme".into(),
             kullanici: kullanici.into(),
             sifre: sifre.into(),
         };
@@ -565,7 +565,7 @@ mod ipucu_testleri {
             let (m, i) = dene(s, p, k, sf);
             println!("{s}:{p} {k}\n  hata: {m}\n  ipucu: {i:?}");
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let v = Veritabani { sunucu: s.into(), port: p, veritabani: "testkadikoy".into(), kullanici: k.into(), sifre: sf.into() };
+            let v = Veritabani { sunucu: s.into(), port: p, veritabani: "deneme".into(), kullanici: k.into(), sifre: sf.into() };
             println!("  gösterilen: {}", hata_metni(&rt.block_on(baglan(&v)).err().unwrap()));
         }
     }

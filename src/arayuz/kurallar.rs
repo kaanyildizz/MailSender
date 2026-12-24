@@ -1200,7 +1200,7 @@ impl Uygulama {
     }
 
     fn genel_karti<'a>(&'a self, k: &'a Kural) -> Oge<'a, Mesaj> {
-        let ad = alan("Mail adı", None, girdi("Ör. Tahsisi bitecek taşınmazlar", &k.ad, |s| KuralMesaji::Ad(s)));
+        let ad = alan("Mail adı", None, girdi("Ör. Tahsisi bitecek taşınmazlar", &k.ad, KuralMesaji::Ad));
         let durum = column![
             etiket("Durum", Some("Pasif mailler gönderilmez. Maili hazırlarken pasif tutup, \"Örnek mail gönder\" ile denedikten sonra açabilirsiniz.")),
             container(

@@ -492,21 +492,6 @@ impl Kural {
         format!("{IMZA_ONEKI}{kaynak}\u{1e}{}\u{1e}{zaman}\u{1e}{alicilar}", kosullar.join("\u{1d}"))
     }
 
-    /// "anlık (koşula yeni kayıt girince) + her gün 08:30" gibi gönderim özeti.
-    pub fn gonderim_ozeti(&self) -> String {
-        let mut v = Vec::new();
-        if self.anlik_gonder {
-            v.push("anlık (koşula yeni kayıt girince)".to_string());
-        }
-        if self.zamanli_gonder {
-            v.push(self.zamanlama_ozeti());
-        }
-        if v.is_empty() {
-            return "yalnızca tanım değişince".into();
-        }
-        v.join(" + ")
-    }
-
     /// "her gün 08:30", "Pzt, Sal, Çar 08:30"; zamanlanmış gönderim kapalıysa "kapalı".
     pub fn zamanlama_ozeti(&self) -> String {
         if !self.zamanli_gonder || self.rapor_gunleri.is_empty() {
@@ -745,8 +730,8 @@ rapor_saati = "09:15"
         let (a, b) = (&y.kurallar[0], &y.kurallar[1]);
         assert!(a.anlik_gonder && !a.zamanli_gonder && a.anahtar_kolon == "objectid", "yeni kayıtlar türü anlık olur");
         assert!(!b.anlik_gonder && b.zamanli_gonder, "rapor türü zamanlanmış olur");
-        assert_eq!(a.gonderim_ozeti(), "anlık (koşula yeni kayıt girince)");
-        assert_eq!(b.gonderim_ozeti(), "Pzt, Çar 09:15");
+        assert_eq!(a.zamanlama_ozeti(), "zamanlanmış gönderim kapalı");
+        assert_eq!(b.zamanlama_ozeti(), "Pzt, Çar 09:15");
         let metin = y.metne_cevir().unwrap();
         for alan in ["gonderim =", "bekleme_sn", "mevcutlara_gonder"] {
             assert!(!metin.contains(alan), "{alan} yazılmamalı");
@@ -799,7 +784,6 @@ rapor_saati = "09:15"
         kapali.zamanli_gonder = false;
         assert!(ayni_imza(&kapali, |x| x.rapor_saati = "11:11".into()), "zamanlama kapalıyken saat imzayı değiştirmez");
         assert_eq!(k.kosullar[0].aciklama(), "bitis bugünden itibaren 30 gün içinde");
-        assert_eq!(Kural { anlik_gonder: false, ..Kural::default() }.gonderim_ozeti(), "yalnızca tanım değişince");
     }
 
     fn ayni_imza(k: &Kural, f: impl Fn(&mut Kural)) -> bool {
