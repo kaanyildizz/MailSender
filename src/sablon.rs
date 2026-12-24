@@ -3,7 +3,8 @@
 //! - Liste maili: seçilen kolonlarla bir tablo. Konu ve gövdede
 //!   `{{kayit_sayisi}}` ve `{{tarih}}` kullanılabilir. Gövdedeki ilk
 //!   `{{tablo}}` tablonun yerini belirler; yoksa tablo mesajın altına gelir. Gövdede önizleme
-//!   (en fazla `onizleme_sayisi` kayıt), kayıtların tamamı her zaman Excel ve PDF ekinde.
+//!   (en fazla `onizleme_sayisi` kayıt), kayıtların tamamı Excel ve PDF ekinde (çok geniş
+//!   tabloda yalnızca Excel).
 //! - Tek kayıtlık mail (`olustur_kayit`): yalnızca SMTP test maili için.
 //!
 //! HTML'e giren her şey (kullanıcı metni ve kolon değerleri) kaçışlanır;

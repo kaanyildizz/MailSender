@@ -1595,7 +1595,7 @@ impl Uygulama {
         icerik = icerik.push(
             container(alan(
                 "Mailde gösterilecek kayıt sayısı",
-                Some("Mailin içindeki tabloda en fazla bu kadar kayıt gösterilir (1–200). Gmail 100 KB'tan büyük mailleri kestiği için çok kolonlu tablolarda bu sayıdan az kayıt gösterilebilir (9 kolonda yaklaşık 30). Daha fazla kayıt varsa tablonun altında \"Tabloda … kaydın ilk … tanesi gösterilmektedir\" notu yer alır. Kayıtların tamamı her zaman Excel ve PDF dosyası olarak eklenir; ekler E-posta sayfasındaki mail boyutu sınırını aşmayacak şekilde hazırlanır."),
+                Some("Mailin içindeki tabloda en fazla bu kadar kayıt gösterilir (1–200). Gmail 100 KB'tan büyük mailleri kestiği için çok kolonlu tablolarda bu sayıdan az kayıt gösterilebilir (9 kolonda yaklaşık 30). Daha fazla kayıt varsa tablonun altında \"Tabloda … kaydın ilk … tanesi gösterilmektedir\" notu yer alır. Kayıtların tamamı Excel ve PDF dosyası olarak eklenir (30'dan fazla kolonda yalnızca Excel); ekler E-posta sayfasındaki mail boyutu sınırını aşmayacak şekilde hazırlanır."),
                 girdi("20", &if k.onizleme_sayisi == 0 { String::new() } else { k.onizleme_sayisi.to_string() }, KuralMesaji::Onizleme),
             ))
             .width(300),
