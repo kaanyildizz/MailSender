@@ -37,7 +37,7 @@ olarak gönderir, kayıtların tamamını Excel ve PDF olarak ekler. Tek exe:
 - Tanım değişince veya sürüm geçişinde anlık anahtar listesi aynı turda silinir (`motor::tanimi_isle`); o turda veritabanı okunamasa da sonraki tur fazladan mail göndermez.
 - Loglarda ve Loglar sayfasında gönderim ayarı arayüzdeki adlarla yazılır (`motor::gonderim_metni`: "yeni kayıt gelince"); `Kural::gonderim_ozeti` artık yalnızca testlerde.
 - Mesajda `{{kayit_sayisi}}`, `{{tarih}}` ve `{{tablo}}` (tablonun yeri; yoksa mesajın altı). Konuda yalnızca ilk ikisi.
-- Mail gövdesi en fazla `GOVDE_AZAMI_BAYT` (80 KB): Gmail ~102 KB'ta keser; tablo sığdığı kadar kayıt gösterir. Ondalıklar (`Bicim::Ondalik`) mailde/PDF'te `2.300,25`; hiç ondalık kısmı olmayan numeric kolon tamsayı sayılır. Logo 64 px, width+height birlikte (Outlook).
+- Mail gövdesi en fazla `GOVDE_AZAMI_BAYT` (80 KB): Gmail ~102 KB'ta keser; tablo sığdığı kadar kayıt gösterir. 30'dan çok kolonda (`GENIS_TABLO_KOLON`) gövdede ilk 12 kolon (`GENIS_GORUNEN_KOLON`) gösterilir, PDF hiç üretilmez (294 kolonda 3 dk sürüp kuyruğu bekletiyordu); tamamı Excel'de. 2.000 harften uzun hücre gövdede kısaltılır. Ondalıklar (`Bicim::Ondalik`) mailde/PDF'te `2.300,25`; hiç ondalık kısmı olmayan numeric kolon tamsayı sayılır. Logo 64 px, width+height birlikte (Outlook).
 - Eski ayar anahtarları (`gonderim`, `bekleme_sn`, `mevcutlara_gonder`, ...) okunur ama yazılmaz.
 
 ## Kod haritası

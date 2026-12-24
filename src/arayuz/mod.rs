@@ -929,6 +929,12 @@ mod goruntu {
             cek(&s, "yeni_5_dene", 860.0, &cikti);
             let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::Aktif(true)));
             cek(&s, "yeni_5_dene_aktif", 860.0, &cikti);
+            // Çok geniş tablo uyarısı (kolon seçilmeden 294 kolon).
+            let genis: Vec<Kolon> = (0..294).map(|i| Kolon::deneme(&format!("yr_kolon_{i}"), "varchar", 1043)).collect();
+            let k = s.yap.kurallar[0].clone();
+            let _ = s.guncelle(Mesaj::KaynakGeldi(s.kaynak_imzasi(&k), k.id.clone(), Ok((genis, None))));
+            let _ = s.guncelle(Mesaj::Kural(kurallar::KuralMesaji::YeniGeri));
+            cek(&s, "yeni_4_icerik_genis", 1300.0, &cikti);
         }
 
         // Diğer sayfalar

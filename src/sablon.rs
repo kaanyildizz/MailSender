@@ -27,6 +27,16 @@ pub const PDF_AZAMI_SATIR: usize = 5000;
 /// keser ("İleti kısaltıldı"), alt bilgi görünmez. Tablo bu sınıra sığacak
 /// kadar kayıt gösterir; kalanı eklerdedir.
 pub const GOVDE_AZAMI_BAYT: usize = 80 * 1024;
+/// Bundan çok kolonlu tablo "çok geniş"tir: gövdede yalnızca ilk
+/// `GENIS_GORUNEN_KOLON` kolon gösterilir ve PDF üretilmez (yatay A4'te bu
+/// sayının üstünde başlıklar ve kelimeler harf harf bölünür; üretimi de
+/// dakikalar sürebilir ve sıradaki mailleri bekletir). Tamamı Excel'dedir.
+pub const GENIS_TABLO_KOLON: usize = 30;
+/// Çok geniş tabloda gövdede gösterilen kolon sayısı: mailin genişliğine sığar
+/// (Outlook'ta geniş tablo maili yana açar, logo ve başlık ekran dışında kalır).
+pub const GENIS_GORUNEN_KOLON: usize = 12;
+/// Gövdedeki tabloda bir hücrede gösterilen en uzun metin (harf); tamamı eklerdedir.
+const HUCRE_AZAMI_HARF: usize = 2000;
 /// Mailde logonun yüksekliği (piksel).
 const LOGO_YUKSEKLIK: u32 = 64;
 /// Çok geniş logolarda en büyük genişlik (piksel); yükseklik orantılı küçülür.
@@ -330,6 +340,26 @@ pub fn simdi_metin() -> (String, String) {
     (t.format(&g).unwrap_or_default(), t.format(&d).unwrap_or_default())
 }
 
+/// Hücrenin gövdede gösterilen hali; çok uzun metin "…" ile kısaltılır.
+fn hucre_metni(s: &Sutun, d: &Degerler) -> String {
+    let v = goster(s.bicim, &d.get(&s.kolon).cloned().flatten().unwrap_or_default());
+    match v.char_indices().nth(HUCRE_AZAMI_HARF) {
+        Some((i, _)) => format!("{}…", v[..i].trim_end()),
+        None => v,
+    }
+}
+
+/// Gövdedeki tabloda gösterilecek kolon sayısı (baştan): çok geniş tabloda
+/// ilk `GENIS_GORUNEN_KOLON`; başlık ve ilk kayıt yine de `butce`ye sığmıyorsa
+/// sığana kadar azaltılır (en az bir kolon).
+fn gorunen_kolon(sutunlar: &[Sutun], ilk: &Degerler, butce: usize) -> usize {
+    let mut k = if sutunlar.len() > GENIS_TABLO_KOLON { GENIS_GORUNEN_KOLON } else { sutunlar.len() };
+    while k > 1 && tablo_html(&sutunlar[..k], &[ilk], butce, 0).0.len() > butce {
+        k -= 1;
+    }
+    k
+}
+
 /// Liste mailinde gösterilen önizleme tablosu. Satırlar `butce` bayta
 /// sığdığı kadar eklenir (en az bir satır). (HTML, gösterilen kayıt sayısı) döner.
 fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler], butce: usize, alan_genisligi: u32) -> (String, usize) {
@@ -362,7 +392,7 @@ fn tablo_html(sutunlar: &[Sutun], kayitlar: &[&Degerler], butce: usize, alan_gen
         let zemin = if i % 2 == 1 { ZEBRA } else { "#ffffff" };
         let mut satir = format!("<tr style=\"background-color:{zemin};\">");
         for s in sutunlar {
-            let v = goster(s.bicim, &d.get(&s.kolon).cloned().flatten().unwrap_or_default());
+            let v = hucre_metni(s, d);
             // Outlook (Word) hizayı yalnızca stildeki text-align'dan alır.
             let (hiza, hiza_css) = if sayi_mi(s) { ("right", "text-align:right;") } else { ("left", "") };
             // Sayı, tarih ve boşluksuz kısa değerler (ruhsat no, kod) bölünmez;
@@ -431,8 +461,9 @@ fn sigdir(hedef: usize, butce: usize, mut uret: impl FnMut(usize) -> anyhow::Res
 const KODLAMA_PAYI: f64 = 1.37;
 
 /// Liste maili. Kayıt sayısı önizleme sayısını aşarsa gövdede ilk kayıtlar
-/// gösterilir; tamamı Excel ve PDF olarak eklenir. Ekler, mailin toplam
-/// boyutu `azami_bayt`ı aşmayacak şekilde hazırlanır.
+/// gösterilir; tamamı Excel ve PDF olarak eklenir. Çok geniş tabloda gövdede
+/// ilk kolonlar gösterilir, PDF eklenmez (bkz. [`GENIS_TABLO_KOLON`]). Ekler,
+/// mailin toplam boyutu `azami_bayt`ı aşmayacak şekilde hazırlanır.
 pub fn olustur_liste(
     kurum: &Kurum,
     kural: &Kural,
@@ -455,8 +486,13 @@ pub fn olustur_liste(
     let sonra_html = govde_html(sonra, &ozel);
     // Gmail sınırı: çerçeve, mesaj ve not için pay bırakılıp kalan yer tabloya verilir.
     let tablo_butcesi = GOVDE_AZAMI_BAYT.saturating_sub(once_html.len() + sonra_html.len() + 8 * 1024);
+    let gorunen = match kayitlar.first() {
+        Some(ilk) => &sutunlar[..gorunen_kolon(sutunlar, ilk, tablo_butcesi)],
+        None => &sutunlar[..],
+    };
+    let genislik = mail_genisligi(gorunen);
     let (tablo, gosterilen) = if n > 0 {
-        let (t, g) = tablo_html(sutunlar, &kayitlar[..n.min(onizleme)], tablo_butcesi, mail_genisligi(sutunlar) - 48);
+        let (t, g) = tablo_html(gorunen, &kayitlar[..n.min(onizleme)], tablo_butcesi, genislik - 48);
         (Some(t), g)
     } else {
         (None, 0)
@@ -485,40 +521,64 @@ pub fn olustur_liste(
         if let Some((v, _)) = &excel {
             butce -= v.len();
         }
-        // PDF ya hedeflenen kayıtların tamamıyla eklenir ya da hiç eklenmez.
+        // PDF ya hedeflenen kayıtların tamamıyla eklenir ya da hiç eklenmez;
+        // çok geniş tabloda okunamayacağı için hiç üretilmez.
+        let genis = sutunlar.len() > GENIS_TABLO_KOLON;
         let pdf_hedef = n.min(PDF_AZAMI_SATIR);
         let pdf_logo = logo.and_then(|l| l.pdf_turu().map(|t| (l.veri(), t)));
-        let pdf = match crate::ek::pdf(&rapor(pdf_hedef), pdf_logo) {
-            Ok(v) if v.len() <= butce => Some(v),
-            Ok(_) => None,
-            Err(e) => {
-                tracing::warn!("PDF oluşturulamadı: {e:#}");
-                None
+        let pdf = if genis {
+            None
+        } else {
+            match crate::ek::pdf(&rapor(pdf_hedef), pdf_logo) {
+                Ok(v) if v.len() <= butce => Some(v),
+                Ok(_) => None,
+                Err(e) => {
+                    tracing::warn!("PDF oluşturulamadı: {e:#}");
+                    None
+                }
             }
         };
 
-        let tamami_gorunuyor = n <= gosterilen;
+        let kolon_eksik = gorunen.len() < sutunlar.len();
+        let kisaltildi = kayitlar[..gosterilen]
+            .iter()
+            .any(|d| gorunen.iter().any(|s| d.get(&s.kolon).and_then(|v| v.as_deref()).is_some_and(|v| v.chars().nth(HUCRE_AZAMI_HARF).is_some())));
+        let tamami_gorunuyor = n <= gosterilen && !kolon_eksik && !kisaltildi;
+        let tumu = if kolon_eksik { "Tüm kayıtlar ve kolonlar" } else { "Tüm kayıtlar" };
         let mb = if azami_bayt >= 1024 * 1024 {
             format!("{} MB", azami_bayt / (1024 * 1024))
         } else {
             format!("{} KB", azami_bayt / 1024)
         };
         // Kayıtların tamamı tabloda ve eklerdeyse not yok; yalnızca eksik bir şey varsa yazılır.
-        if !tamami_gorunuyor {
-            not.push_str(&format!("Tabloda {} kaydın ilk {} tanesi gösterilmektedir. ", binlik(n), binlik(gosterilen)));
+        let mut eksikler = Vec::new();
+        if n > gosterilen {
+            eksikler.push(format!("{} kaydın ilk {} tanesi", binlik(n), binlik(gosterilen)));
+        }
+        if kolon_eksik {
+            eksikler.push(format!("{} kolonun ilk {} tanesi", binlik(sutunlar.len()), gorunen.len()));
+        }
+        if !eksikler.is_empty() {
+            not.push_str(&format!("Tabloda {} gösterilmektedir. ", eksikler.join(" ve ")));
+        }
+        if kisaltildi {
+            not.push_str("Tablodaki uzun metinler kısaltılmıştır. ");
         }
         match (&excel, &pdf) {
             (Some((_, e)), Some(_)) if *e == n && pdf_hedef == n => {
                 if !tamami_gorunuyor {
-                    not.push_str("Tüm kayıtlar ekteki Excel ve PDF dosyalarındadır.");
+                    not.push_str(&format!("{tumu} ekteki Excel ve PDF dosyalarındadır."));
                 }
             }
             (Some((_, e)), Some(_)) if *e == n => not.push_str(&format!(
-                "Tüm kayıtlar ekteki Excel dosyasındadır; PDF dosyası ilk {} kaydı içerir.",
+                "{tumu} ekteki Excel dosyasındadır; PDF dosyası ilk {} kaydı içerir.",
                 binlik(pdf_hedef)
             )),
+            (Some((_, e)), None) if *e == n && genis => {
+                not.push_str(&format!("{tumu} ekteki Excel dosyasındadır; tablo çok geniş olduğu için PDF dosyası eklenmemiştir."))
+            }
             (Some((_, e)), None) if *e == n => not.push_str(&format!(
-                "Tüm kayıtlar ekteki Excel dosyasındadır; PDF dosyası mail boyutu sınırını ({mb}) aştığı için eklenmemiştir."
+                "{tumu} ekteki Excel dosyasındadır; PDF dosyası mail boyutu sınırını ({mb}) aştığı için eklenmemiştir."
             )),
             (Some((_, e)), _) => not.push_str(&format!(
                 "Mail boyutu sınırı ({mb}) nedeniyle ekteki Excel dosyası ilk {} kaydı içerir.",
@@ -550,7 +610,6 @@ pub fn olustur_liste(
         ic.push_str("<div style=\"height:14px;line-height:14px;font-size:1px;\">&nbsp;</div>");
         ic.push_str(&sonra_html);
     }
-    let genislik = mail_genisligi(sutunlar);
     let html = cerceve(kurum, &konu, logo, genislik, &ic);
 
     let mut m = metin_basi(kurum);
@@ -563,10 +622,7 @@ pub fn olustur_liste(
         m.push_str("Koşula uyan kayıt bulunmamaktadır.\n");
     }
     for d in kayitlar.iter().take(gosterilen) {
-        let parcalar: Vec<String> = sutunlar
-            .iter()
-            .map(|s| format!("{}: {}", s.baslik, goster(s.bicim, &d.get(&s.kolon).cloned().flatten().unwrap_or_default())))
-            .collect();
+        let parcalar: Vec<String> = gorunen.iter().map(|s| format!("{}: {}", s.baslik, hucre_metni(s, d))).collect();
         m.push_str(&format!("- {}\n", parcalar.join(" | ")));
     }
     if !not.is_empty() {
@@ -748,6 +804,48 @@ mod testler {
         assert!(i.html.contains(&format!("Tabloda 1.250 kaydın ilk {satir} tanesi gösterilmektedir.")));
     }
 
+    /// Çok geniş tablo (kolon seçilmeden 294 kolonlu tablo gibi): gövde Gmail
+    /// sınırının altında kalır, ilk kolonlar gösterilir; PDF hiç üretilmez, not yazar.
+    #[test]
+    fn cok_genis_tablo() {
+        use crate::{ek::Sutun, vt::Bicim};
+        let kural = Kural { ad: "Geniş".into(), govde: "Merhaba".into(), ..Kural::default() };
+        let sutun = |i: usize| Sutun { kolon: format!("k{i}"), baslik: format!("yr_kolon_{i}"), bicim: Bicim::Metin };
+        let hazirla = |kolon: usize, satir: usize, deger: &str| -> Icerik {
+            let sutunlar: Vec<Sutun> = (0..kolon).map(sutun).collect();
+            let d: Degerler = (0..kolon).map(|i| (format!("k{i}"), Some(deger.to_string()))).collect();
+            olustur_liste(&Kurum::default(), &kural, &sutunlar, &vec![&d; satir], None, 20 * 1024 * 1024)
+        };
+        let satir = |i: &Icerik| i.html.matches("<tr style=\"background-color").count();
+        let kolon = |i: &Icerik| i.html.matches("<th ").count();
+
+        let i = hazirla(294, 100, "Çankaya Belediyesi");
+        assert!(i.html.len() <= GOVDE_AZAMI_BAYT, "gövde {} bayt", i.html.len());
+        assert_eq!((kolon(&i), satir(&i)), (GENIS_GORUNEN_KOLON, 20));
+        let not = "Tabloda 100 kaydın ilk 20 tanesi ve 294 kolonun ilk 12 tanesi gösterilmektedir. Tüm kayıtlar ve kolonlar ekteki Excel dosyasındadır; tablo çok geniş olduğu için PDF dosyası eklenmemiştir.";
+        assert!(i.html.contains(not) && i.metin.contains(not), "{}", i.metin);
+        assert!(i.metin.contains("yr_kolon_11: ") && !i.metin.contains("yr_kolon_12: "));
+        assert_eq!(i.ekler.len(), 1, "yalnızca Excel");
+        assert!(i.ekler[0].ad.ends_with(".xlsx"));
+
+        // Tek kayıt: yalnızca kolonlar eksik.
+        assert!(hazirla(31, 1, "x").html.contains("Tabloda 31 kolonun ilk 12 tanesi gösterilmektedir. Tüm kayıtlar ve kolonlar ekteki Excel"));
+        // Sınırdaki tablo değişmez: bütün kolonlar gösterilir, PDF eklenir, not yok.
+        let sinirda = hazirla(30, 2, "x");
+        assert_eq!((kolon(&sinirda), satir(&sinirda), sinirda.ekler.len()), (30, 2, 2));
+        assert!(!sinirda.html.contains("gösterilmektedir"));
+
+        // Çok uzun metin gövdede kısaltılır (tamamı ekte); diğer kolonlar kaybolmaz.
+        let uzun = hazirla(3, 1, &"uzun metin ğü ".repeat(10_000));
+        assert!(uzun.html.len() <= GOVDE_AZAMI_BAYT, "gövde {} bayt", uzun.html.len());
+        assert_eq!(kolon(&uzun), 3);
+        assert!(uzun.html.contains("…</td>") && uzun.html.contains("Tablodaki uzun metinler kısaltılmıştır. Tüm kayıtlar ekteki Excel ve PDF dosyalarındadır."));
+        // 30 kolonda da uzun metin varsa kolonlar sığana kadar azalır.
+        let cok_uzun = hazirla(30, 1, &"&".repeat(5_000));
+        assert!(cok_uzun.html.len() <= GOVDE_AZAMI_BAYT, "gövde {} bayt", cok_uzun.html.len());
+        assert!(kolon(&cok_uzun) >= 1 && kolon(&cok_uzun) < 30 && cok_uzun.html.contains("30 kolonun ilk "));
+    }
+
     /// Gözle kontrol için örnek mail (HTML), Excel ve PDF üretir; normal testlerde çalışmaz.
     /// MS_ORNEK_CIKTI=<klasör> [MS_ORNEK_LOGO=<png>] cargo test ornek_dosyalar -- --ignored
     #[test]
@@ -809,9 +907,9 @@ mod testler {
             );
             d
         };
-        let yaz = |ad: &str, kural: &Kural, kayitlar: &[Degerler]| {
+        let yaz2 = |ad: &str, kural: &Kural, sutunlar: &[Sutun], kayitlar: &[Degerler]| {
             let refler: Vec<&Degerler> = kayitlar.iter().collect();
-            let i = olustur_liste(&kurum, kural, &sutunlar, &refler, Some(&logo), 20 * 1024 * 1024);
+            let i = olustur_liste(&kurum, kural, sutunlar, &refler, Some(&logo), 20 * 1024 * 1024);
             let html = i.html.replace(&format!("cid:{LOGO_CID}"), "logo.png");
             println!("{ad}: html {} bayt, konu: {}", html.len(), i.konu);
             std::fs::write(cikti.join(format!("{ad}.html")), html).unwrap();
@@ -821,12 +919,16 @@ mod testler {
                 std::fs::write(cikti.join(format!("{ad}.{uzanti}")), &e.veri).unwrap();
             }
         };
+        let yaz = |ad: &str, kural: &Kural, kayitlar: &[Degerler]| yaz2(ad, kural, &sutunlar, kayitlar);
         let govde = "Sayın Yetkili,\n\nAşağıda yapı ruhsatı süresi önümüzdeki 1 ay içinde dolacak yapılar listelenmiştir.\n\n{{tablo}}\n\nBilgilerinize arz ederim.";
         let k = Kural { ad: "Ruhsat süresi dolacak yapılar".into(), konu: "Süresi dolacak {{kayit_sayisi}} ruhsat - {{tarih}}".into(), govde: govde.into(), ..Kural::default() };
         yaz("liste_90", &k, &(0..90).map(kayit).collect::<Vec<_>>());
         yaz("liste_3", &k, &(0..3).map(kayit).collect::<Vec<_>>());
         let buyuk = Kural { onizleme_sayisi: 200, ..k.clone() };
         yaz("liste_1250", &buyuk, &(0..1250).map(kayit).collect::<Vec<_>>());
+        // Çok geniş tablo: kolon seçilmeden 9 × 20 kolon.
+        let genis: Vec<Sutun> = (0..20).flat_map(|i| sutunlar.iter().map(move |s| Sutun { baslik: format!("{} {}", s.baslik, i + 1), ..s.clone() })).collect();
+        yaz2("liste_genis", &k, &genis, &(0..90).map(kayit).collect::<Vec<_>>());
     }
 
     #[test]

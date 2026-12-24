@@ -751,10 +751,19 @@ async fn kuyrugu_gonder(d: &mut Durum, dur: &watch::Receiver<bool>) -> Result<()
         }
         let degerler: Vec<&sablon::Degerler> = satirlar.iter().map(|s| &s.degerler).collect();
         let a = alicilari_coz(&k);
+        let sutunlar = sutunlar(&k, &plan.bicimler, &plan.kolonlar);
+        if sutunlar.len() > sablon::GENIS_TABLO_KOLON && !satirlar.is_empty() {
+            tracing::info!(
+                "Mail '{}': tablo çok geniş ({} kolon); mailde ilk {} kolon gösterilir, PDF eklenmez, tamamı Excel dosyasındadır. Mailler sayfasında gösterilecek kolonları seçebilirsiniz.",
+                k.ad,
+                sutunlar.len(),
+                sablon::GENIS_GORUNEN_KOLON
+            );
+        }
         let icerik = sablon::olustur_liste(
             &d.yap.kurum,
             &k,
-            &sutunlar(&k, &plan.bicimler, &plan.kolonlar),
+            &sutunlar,
             &degerler,
             logo.as_ref(),
             d.yap.smtp.azami_bayt(),

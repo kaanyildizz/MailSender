@@ -182,6 +182,17 @@ fn yil_once(deger: &str) -> bool {
     deger.trim().split(' ').next().is_some_and(|gun| gun.contains('-'))
 }
 
+/// Maile girecek kolon sayısı okunaklı bir tablo için çok fazlaysa uyarı.
+fn genis_tablo_uyarisi(k: &Kural, kolonlar: &[Kolon]) -> Option<String> {
+    use crate::sablon::{GENIS_GORUNEN_KOLON, GENIS_TABLO_KOLON};
+    let secim = k.mail_kolonlari.len();
+    let n = if secim > 0 { secim } else { kolonlar.iter().filter(|c| c.varsayilan).count() };
+    (n > GENIS_TABLO_KOLON).then(|| {
+        let ne = if secim > 0 { format!("{n} kolon seçili") } else { format!("Kolon seçilmedi ve kaynakta {n} kolon var") };
+        format!("{ne}: mailde yalnızca ilk {GENIS_GORUNEN_KOLON} kolon görünür ve PDF eklenmez (tamamı Excel'dedir). Okunaklı bir mail için gerekli kolonları seçin.")
+    })
+}
+
 /// Koşul satırındaki sorun (türüne göre); yoksa None.
 fn kosul_sorunu(tur: KolonTuru, x: &Kosul) -> Option<&'static str> {
     if x.kolon.is_empty() || !x.islem.deger_ister() {
@@ -1029,7 +1040,7 @@ impl Uygulama {
             k.konu = format!("{} - {{{{kayit_sayisi}}}} kayıt ({{{{tarih}}}})", k.ad.trim());
         }
         if k.govde.trim().is_empty() {
-            k.govde = "Sayın Yetkili,\n\n{{tarih}} itibarıyla koşula uyan {{kayit_sayisi}} kayıt aşağıda listelenmiştir. Kayıtların tamamı ekteki Excel ve PDF dosyalarındadır.\n\n{{tablo}}\n\nBilgilerinize sunulur.".into();
+            k.govde = "Sayın Yetkili,\n\n{{tarih}} itibarıyla koşula uyan {{kayit_sayisi}} kayıt aşağıda listelenmiştir. Kayıtların tamamı ekteki dosyalardadır.\n\n{{tablo}}\n\nBilgilerinize sunulur.".into();
             let metin = k.govde.clone();
             self.kural.govde = text_editor::Content::with_text(&metin);
         }
@@ -1595,8 +1606,9 @@ impl Uygulama {
     }
 
     fn kolon_secici<'a>(&'a self, k: &'a Kural, kolonlar: &'a [Kolon]) -> Oge<'a, Mesaj> {
-        let ipucu = "Seçilen kolonlar mail içindeki tabloda bu sırayla yer alır; başlıklarını değiştirebilirsiniz. Hiçbiri seçilmezse tüm kolonlar gösterilir (geometri ve ikili veri kolonları hariç). Excel ve PDF eklerinde de aynı kolonlar yer alır.";
+        let ipucu = "Seçilen kolonlar mail içindeki tabloda bu sırayla yer alır; başlıklarını değiştirebilirsiniz. Hiçbiri seçilmezse tüm kolonlar gösterilir (geometri ve ikili veri kolonları hariç). Excel ve PDF eklerinde de aynı kolonlar yer alır. 30'dan fazla kolon varsa mailde ilk 12 kolon görünür ve PDF eklenmez; kolonların tamamı Excel'dedir.";
         let secili_sayi = k.mail_kolonlari.len();
+        let genis = genis_tablo_uyarisi(k, kolonlar);
         let mut ust = row![etiket("Mailde gösterilecek kolonlar", Some(ipucu)), bilesen::yatay_bosluk()].spacing(10).align_y(Center);
         if kolonlar.len() > 8 {
             ust = ust.push(
@@ -1610,7 +1622,9 @@ impl Uygulama {
                 .width(220),
             );
         }
-        let ozet = if secili_sayi == 0 {
+        let ozet = if secili_sayi == 0 && genis.is_some() {
+            "Seçim yok".to_string()
+        } else if secili_sayi == 0 {
             "Seçim yok: tüm kolonlar gösterilir".to_string()
         } else {
             format!("{secili_sayi} kolon seçili")
@@ -1670,7 +1684,11 @@ impl Uygulama {
             .width(Fill)
             .padding(4)
             .style(|_| container::Style { border: iced::Border { color: tema::CIZGI, width: 1.0, radius: 10.0.into() }, ..Default::default() });
-        column![ust, kutu].spacing(10).into()
+        let mut icerik = column![ust].spacing(10);
+        if let Some(u) = genis {
+            icerik = icerik.push(bilesen::serit(Tur::Uyari, u));
+        }
+        icerik.push(kutu).into()
     }
 
     fn deneme_karti<'a>(&'a self, _k: &'a Kural) -> Oge<'a, Mesaj> {
@@ -2068,6 +2086,24 @@ mod testler {
         assert!(!u.yap.kurallar[0].anlik_gonder && u.yap.kurallar[0].zamanli_gonder);
         let _ = u.guncelle(Mesaj::Kural(KuralMesaji::Zaman(GonderimZamani::Ikisi)));
         assert!(u.yap.kurallar[0].anlik_gonder && u.yap.kurallar[0].zamanli_gonder && u.yap.kurallar[0].anahtar_kolon == "id");
+    }
+
+    #[test]
+    fn genis_tablo_uyarilir() {
+        use crate::yapilandirma::MailKolonu;
+        let mut kolonlar: Vec<Kolon> = (0..30).map(|i| Kolon::deneme(&format!("k{i}"), "varchar", 1043)).collect();
+        let mut k = Kural::default();
+        assert_eq!(genis_tablo_uyarisi(&k, &kolonlar), None);
+        // Maile girmeyen kolon (geometri) sayılmaz.
+        let mut geom = Kolon::deneme("geom", "geometry", 99_999);
+        geom.varsayilan = false;
+        kolonlar.push(geom);
+        assert_eq!(genis_tablo_uyarisi(&k, &kolonlar), None);
+        kolonlar.push(Kolon::deneme("k31", "varchar", 1043));
+        assert!(genis_tablo_uyarisi(&k, &kolonlar).is_some_and(|u| u.contains("31 kolon var")));
+        // Kolon seçilince uyarı kalkar.
+        k.mail_kolonlari = vec![MailKolonu { kolon: "k1".into(), baslik: String::new() }];
+        assert_eq!(genis_tablo_uyarisi(&k, &kolonlar), None);
     }
 
     fn deneme_uygulamasi(kurallar: Vec<Kural>) -> Uygulama {
